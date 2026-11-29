@@ -16,10 +16,14 @@ d'água quando o fotógrafo apaga a foto. A permissão `s3:DeleteObject` vale s�
 `watermarked/*`, e a API só chama essa ação depois de conferir que quem pede é o dono da foto.
 O worker continua sem poder apagar nada.
 
+**Trust policies** (quem pode assumir a role): [`trust-lambda.json`](trust-lambda.json) para a Lambda,
+[`trust-ec2.json`](trust-ec2.json) para a EC2 da API e [`trust-ecs-tasks.json`](trust-ecs-tasks.json) para o worker.
+O passo a passo por linha de comando está em [`docs/DEPLOY.md`](../../docs/DEPLOY.md).
+
 **Como criar:** IAM → Roles → Create role → AWS service → (Lambda / EC2 / Elastic Container Service Task) →
 pular policies gerenciadas → nomear → na role, *Add permissions → Create inline policy → JSON*.
 
-**RDS:** nenhuma role acessa o banco. O acesso é controlado pela rede (Security Group `sg-rds`, ver [`../vpc`](../vpc))
+**RDS:** nenhuma role acessa o banco. O acesso é controlado pela rede (Security Group `tracemark-rds-sg`, ver [`../vpc`](../vpc))
 e por usuário/senha do Postgres (usuário `tracemark_app`, ver [`../rds/schema.sql`](../rds/schema.sql)).
 
 **Proibido:** `"Action": "s3:*"`, `"Resource": "*"`, `AmazonS3FullAccess`, `AmazonSQSFullAccess`.

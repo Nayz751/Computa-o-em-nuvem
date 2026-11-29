@@ -8,9 +8,11 @@ Nas sub-redes públicas, ativar *Auto-assign public IPv4*.
 
 | Security Group | Inbound | Usado em |
 | --- | --- | --- |
-| `sg-api` | porta da API (8000 ou 80) de `0.0.0.0/0`; 22 só do seu IP | EC2 da API |
-| `sg-worker` | nenhuma | EC2 do cluster ECS |
-| `sg-rds` | 5432 com origem **`sg-api`** e **`sg-worker`** (referência a SG, não IP) | RDS |
+| `tracemark-api-sg` | porta da API (8000 ou 80) de `0.0.0.0/0`; 22 só do seu IP | EC2 da API |
+| `tracemark-worker-sg` | nenhuma | EC2 do cluster ECS |
+| `tracemark-rds-sg` | 5432 com origem **`tracemark-api-sg`** e **`tracemark-worker-sg`** (referência a SG, não IP) | RDS |
+
+Os nomes não podem começar com `sg-` (a AWS reserva esse prefixo para os IDs), por isso `tracemark-*-sg`.
 
 A **Lambda fica fora da VPC**: só fala com o SQS (serviço público); dentro da VPC exigiria NAT ou endpoint pago.
 

@@ -58,11 +58,11 @@ WebSocket) e verificam se o `openapi.json` está atualizado. O S3 nunca é chama
 
 ## Deploy na EC2
 
-Pré-requisitos: VPC, `sg-api`, RDS com o schema aplicado, bucket S3 e a role `tracemark-api-role`
+Pré-requisitos: VPC, `tracemark-api-sg`, RDS com o schema aplicado, bucket S3 e a role `tracemark-api-role`
 (ver [`../vpc`](../vpc), [`../rds`](../rds), [`../s3`](../s3), [`../iam`](../iam)).
 
 1. **Instância:** EC2 → Launch instance → `tracemark-api` · Amazon Linux 2023 · `t3.micro` · key pair ·
-   VPC `tracemark`, sub-rede **pública**, auto-assign public IP · SG `sg-api` (porta 8000 aberta, 22 só do seu IP) ·
+   VPC `tracemark`, sub-rede **pública**, auto-assign public IP · SG `tracemark-api-sg` (porta 8000 aberta, 22 só do seu IP) ·
    8 GB gp3 · *Advanced → IAM instance profile*: `tracemark-api-role`.
 2. **User data** (instala Docker no primeiro boot):
 
@@ -96,9 +96,9 @@ Não coloque chaves da AWS no `.env` da EC2: o boto3 usa a instance role automat
 
 | Sintoma | Causa |
 | --- | --- |
-| `/health` não responde de fora | porta 8000 fora do `sg-api` |
+| `/health` não responde de fora | porta 8000 fora do `tracemark-api-sg` |
 | `AccessDenied` / `Could not load credentials` ao assinar URL | instance profile não anexado |
-| `/health` dá erro de conexão | `sg-rds` sem origem `sg-api`, ou faltou `?sslmode=require` |
+| `/health` dá erro de conexão | `tracemark-rds-sg` sem origem `tracemark-api-sg`, ou faltou `?sslmode=require` |
 | 403 `SignatureDoesNotMatch` no PUT do navegador | `Content-Type` do PUT diferente do devolvido pela API |
 | Erro de CORS no PUT | origem do front ausente no CORS do bucket ([`../s3/cors.json`](../s3/cors.json)) |
 | IP mudou | parar/ligar a EC2 troca o IP público: atualize `CORS_ORIGINS`, o CORS do bucket e o front |

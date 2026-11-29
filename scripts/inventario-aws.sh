@@ -33,7 +33,7 @@ if [ "$VPC" != "None" ] && [ -n "$VPC" ]; then
   aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC" \
     --query 'Subnets[].[Tags[?Key==`Name`]|[0].Value,AvailabilityZone,CidrBlock,MapPublicIpOnLaunch]' --output text \
     | sed 's/^/    sub-rede: /'
-  for SG in sg-api sg-worker sg-rds; do
+  for SG in tracemark-api-sg tracemark-worker-sg tracemark-rds-sg; do
     ID=$(aws ec2 describe-security-groups --filters "Name=vpc-id,Values=$VPC" "Name=group-name,Values=$SG" \
       --query 'SecurityGroups[0].GroupId' --output text)
     [ "$ID" != "None" ] && ok "$SG: $ID" || falta "$SG não existe"
