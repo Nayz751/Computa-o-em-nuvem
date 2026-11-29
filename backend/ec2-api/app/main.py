@@ -14,7 +14,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.errors import register_error_handlers
-from app.routers import auth, comments, events, photos, realtime
+from app.routers import auth, comments, events, photos, realtime, users
 from app.schemas import HealthResponse
 from app.security import DbSession
 
@@ -46,6 +46,7 @@ app.add_middleware(
 register_error_handlers(app)
 
 app.include_router(auth.router)
+app.include_router(users.router)
 app.include_router(photos.router)
 app.include_router(comments.router)
 app.include_router(events.router)

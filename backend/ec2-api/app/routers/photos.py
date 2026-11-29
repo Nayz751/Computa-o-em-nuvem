@@ -10,7 +10,15 @@ from app import storage
 from app.errors import Forbidden, NotFound, StorageUnavailable, ValidationFailed
 from app.models import Event, Photo, PhotoStatus, User
 from app.presenters import photo_out
-from app.schemas import CreatePhotosRequest, CreatePhotosResponse, ErrorResponse, EventOut, PhotoOut, PhotoUpload
+from app.schemas import (
+    CreatePhotosRequest,
+    CreatePhotosResponse,
+    ErrorResponse,
+    EventOut,
+    PhotoOut,
+    PhotoUpload,
+    UpdatePhotoRequest,
+)
 from app.security import CurrentUser, DbSession, OptionalUser, Photographer
 
 log = logging.getLogger("tracemark.photos")
@@ -132,6 +140,34 @@ def get_visible_photo(session: DbSession, photo_id: uuid.UUID, viewer: User | No
 @router.get("/{photo_id}", responses={404: {"model": ErrorResponse}})
 def get_photo(photo_id: uuid.UUID, session: DbSession, viewer: OptionalUser) -> PhotoOut:
     return photo_out(get_visible_photo(session, photo_id, viewer), viewer)
+
+
+@router.patch(
+    "/{photo_id}",
+    responses={
+        401: {"model": ErrorResponse}, 403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse}, 422: {"model": ErrorResponse},
+    },
+)
+def update_photo(photo_id: uuid.UUID, body: UpdatePhotoRequest, session: DbSession, user: CurrentUser) -> PhotoOut:
+    """Corrige título e/ou preço de uma foto do próprio fotógrafo, em qualquer status."""
+    photo = get_visible_photo(session, photo_id, user)
+    if photo.owner_id != user.id:
+        raise Forbidden("Você só pode editar as suas próprias fotos.")
+    sent = body.model_fields_set
+    if not sent:
+        raise ValidationFailed("Informe ao menos um campo para atualizar.")
+    if "title" in sent:
+        if body.title is None:
+            raise ValidationFailed("O título não pode ficar vazio.")
+        photo.title = body.title
+    if "price" in sent:
+        if body.price is None:
+            raise ValidationFailed("Informe o preço.")
+        photo.price = body.price
+    session.commit()
+    session.refresh(photo)
+    return photo_out(photo, user)
 
 
 @router.delete(

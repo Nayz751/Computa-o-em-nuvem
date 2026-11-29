@@ -141,3 +141,48 @@ def test_pastas_de_eventos_do_fotografo(client, api):
     }
     corredor = api.register("USUARIO")
     assert client.get("/events/mine", headers=corredor["headers"]).status_code == 403
+
+
+def test_dono_corrige_titulo_e_preco(client, api):
+    fotografo = api.register("FOTOGRAFO")
+    photo_id = api.publish(fotografo)["uploads"][0]["photo"]["id"]  # ainda PENDENTE: também pode editar
+
+    res = client.patch(f"/photos/{photo_id}", json={"title": " Largada ", "price": 25.5}, headers=fotografo["headers"])
+
+    assert res.status_code == 200
+    assert (res.json()["title"], res.json()["price"]) == ("Largada", 25.5)
+    assert res.json()["status"] == "PENDENTE"  # editar não mexe no pipeline
+
+
+def test_edicao_parcial(client, api):
+    fotografo = api.register("FOTOGRAFO")
+    photo_id = api.publish(fotografo)["uploads"][0]["photo"]["id"]
+    res = client.patch(f"/photos/{photo_id}", json={"price": 0}, headers=fotografo["headers"])
+    assert (res.json()["title"], res.json()["price"]) == ("largada", 0)
+
+
+def test_so_o_dono_edita(client, api):
+    fotografo = api.register("FOTOGRAFO")
+    photo_id = api.publish(fotografo)["uploads"][0]["photo"]["id"]
+    outro = api.register("FOTOGRAFO")
+
+    # pendente de outro fotógrafo: nem aparece
+    assert client.patch(f"/photos/{photo_id}", json={"price": 1}, headers=outro["headers"]).status_code == 404
+    worker_sets_status(photo_id, "PUBLICAVEL")
+    res = client.patch(f"/photos/{photo_id}", json={"price": 1}, headers=outro["headers"])
+    assert res.status_code == 403
+    assert client.patch(f"/photos/{photo_id}", json={"price": 1}).status_code == 401
+    assert client.get(f"/photos/{photo_id}").json()["price"] == 19.9
+
+
+def test_validacoes_da_edicao(client, api):
+    fotografo = api.register("FOTOGRAFO")
+    photo_id = api.publish(fotografo)["uploads"][0]["photo"]["id"]
+    h = fotografo["headers"]
+    url = f"/photos/{photo_id}"
+    assert client.patch(url, json={}, headers=h).status_code == 422
+    assert client.patch(url, json={"price": -1}, headers=h).status_code == 422
+    assert client.patch(url, json={"price": 10.999}, headers=h).status_code == 422
+    assert client.patch(url, json={"title": "   "}, headers=h).status_code == 422
+    assert client.patch(url, json={"title": None}, headers=h).json()["message"] == "O título não pode ficar vazio."
+    assert client.patch(url, json={"price": None}, headers=h).json()["message"] == "Informe o preço."

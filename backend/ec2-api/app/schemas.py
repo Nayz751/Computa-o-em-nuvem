@@ -41,12 +41,26 @@ class ErrorResponse(Schema):
 
 
 # ---------------------------------------------------------------- usuários e auth
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]
+Bio = Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)]
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Price = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
+
+
 class UserOut(Schema):
     id: uuid.UUID
     name: str
     email: str
     role: UserRole
+    bio: str | None
     created_at: datetime
+
+
+class UpdateProfileRequest(Schema):
+    """Atualização parcial: só os campos enviados mudam. `bio` vazia ou null apaga a bio."""
+
+    name: Name | None = None
+    bio: Bio | None = None
 
 
 class UserSummary(Schema):
@@ -57,7 +71,7 @@ class UserSummary(Schema):
 
 
 class RegisterRequest(Schema):
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]
+    name: Name
     email: EmailStr
     password: Annotated[str, StringConstraints(min_length=6, max_length=72)]  # bcrypt usa até 72 bytes
     role: UserRole
@@ -117,8 +131,15 @@ class CreatePhotosRequest(Schema):
     event_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
     city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     date: date
-    price: Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
+    price: Price
     files: Annotated[list[UploadFile], Field(min_length=1, max_length=30)]
+
+
+class UpdatePhotoRequest(Schema):
+    """Atualização parcial: só os campos enviados mudam."""
+
+    title: Title | None = None
+    price: Price | None = None
 
 
 class PhotoUpload(Schema):

@@ -21,7 +21,8 @@ app/
   export_openapi.py  gera openapi.json
   routers/
     auth.py          /auth/register, /auth/login, /auth/me
-    photos.py        /photos (publicar, mural, detalhe, apagar)
+    users.py         /users/me (editar perfil)
+    photos.py        /photos (publicar, mural, detalhe, editar, apagar)
     comments.py      /photos/{id}/comments
     events.py        /events/mine (pastas do fotógrafo)
     realtime.py      /ws + LISTEN photo_status

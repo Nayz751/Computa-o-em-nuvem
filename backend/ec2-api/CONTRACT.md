@@ -16,6 +16,7 @@ Com a API rodando, a documentação interativa fica em `http://HOST:8000/docs`.
 | Preço | número em reais (`19.9`) |
 | Autenticação | `Authorization: Bearer <token>` (JWT de 24 h, devolvido no cadastro e no login) |
 | Erros | Sempre `{"code": "...", "message": "..."}`; `message` já vem em português para exibir |
+| Edição (`PATCH`) | Parcial: só os campos enviados mudam. Corpo vazio → `422`. Campos obrigatórios (nome, título, preço) não aceitam `null` |
 
 **Códigos de erro**
 
@@ -35,9 +36,11 @@ Com a API rodando, a documentação interativa fica em `http://HOST:8000/docs`.
 | `POST /auth/register` | público | `201 AuthResponse` |
 | `POST /auth/login` | público | `AuthResponse` |
 | `GET /auth/me` | logado | `UserOut` |
+| `PATCH /users/me` | logado | `UserOut` — edita `name` e/ou `bio` |
 | `POST /photos` | fotógrafo | `201 CreatePhotosResponse` |
 | `GET /photos?q=&eventId=&mine=&limit=&offset=` | público | `PhotoOut[]` |
 | `GET /photos/{id}` | público | `PhotoOut` |
+| `PATCH /photos/{id}` | dono da foto | `PhotoOut` — edita `title` e/ou `price` |
 | `DELETE /photos/{id}` | dono da foto | `204` sem corpo |
 | `GET /photos/{id}/comments` | público | `CommentOut[]` |
 | `POST /photos/{id}/comments` | logado | `201 CommentOut` |
@@ -93,6 +96,14 @@ fechada com código `1008`. O cliente não precisa enviar nada; pode mandar `"pi
 
 A mensagem traz só os ids: em `photo.published`/`photo.error`, o front busca `GET /photos/{photoId}` para obter a
 foto com a URL certa para quem está vendo.
+
+## Editar
+
+- `PATCH /users/me {name?, bio?}`: nome com 2 a 100 caracteres; `bio` até 240, e `""` ou `null` apagam a bio.
+  E-mail e perfil não mudam por esta rota (campos extras são ignorados).
+- `PATCH /photos/{id} {title?, price?}`: só o dono, em qualquer status. Editar não reprocessa a foto nem muda o
+  status. Outro usuário recebe `403` (ou `404`, se a foto não está publicada).
+- Edições não geram evento no WebSocket: quem já está com a foto aberta vê o valor novo ao recarregar.
 
 ## Apagar foto
 

@@ -12,6 +12,7 @@ CREATE TABLE users (
   email         TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
   role          user_role NOT NULL DEFAULT 'USUARIO',
+  bio           TEXT,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

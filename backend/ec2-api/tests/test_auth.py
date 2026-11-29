@@ -9,7 +9,8 @@ def test_cadastro_devolve_token_e_usuario_sem_senha(client):
     assert body["user"]["name"] == "Bruno Fotógrafo"
     assert body["user"]["email"] == "bruno@teste.com"
     assert body["user"]["role"] == "FOTOGRAFO"
-    assert set(body["user"]) == {"id", "name", "email", "role", "createdAt"}
+    assert set(body["user"]) == {"id", "name", "email", "role", "bio", "createdAt"}
+    assert body["user"]["bio"] is None
 
 
 def test_cadastro_com_email_repetido_ignora_maiusculas(client, api):
