@@ -1,15 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useApp } from '../context/AppContext';
+import { errorMessage } from '../api';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { authService, errorMessage } from '../services';
+import { isValidEmail } from '../utils/format';
 import { AuthLayout } from '../components/layout/AuthLayout';
 import { TextField } from '../components/common/TextField';
 import { Button } from '../components/common/Button';
 import { Alert } from '../components/common/Feedback';
 
 export function LoginPage() {
-  const { login } = useApp();
+  const { login } = useAuth();
   const { notify } = useToast();
   const location = useLocation();
   const [email, setEmail] = useState('');
@@ -22,7 +23,7 @@ export function LoginPage() {
     event.preventDefault();
     const next: typeof errors = {};
     if (!email.trim()) next.email = 'Informe seu e-mail.';
-    else if (!authService.isValidEmail(email)) next.email = 'Informe um e-mail válido.';
+    else if (!isValidEmail(email)) next.email = 'Informe um e-mail válido.';
     if (!password) next.password = 'Informe sua senha.';
     setErrors(next);
     setFormError('');
@@ -52,17 +53,6 @@ export function LoginPage() {
         <Button type="submit" variant="accent" block loading={loading}>Entrar</Button>
       </form>
       <p className="auth__switch">Ainda não tem uma conta? <Link to="/cadastro" state={location.state}>Criar cadastro</Link></p>
-      <hr className="divider" />
-      <details className="demo">
-        <summary>Contas de demonstração</summary>
-        <p>Senha de todas: <code>123456</code></p>
-        <ul>
-          <li><code>maria@tracemark.dev</code> — corredora</li>
-          <li><code>joao@tracemark.dev</code> — corredor</li>
-          <li><code>foto@tracemark.dev</code> — fotógrafa (@foto.runner)</li>
-          <li><code>lucas@tracemark.dev</code> — fotógrafo (@lucas.lens)</li>
-        </ul>
-      </details>
       <p className="auth__switch"></p>
     </AuthLayout>
   );

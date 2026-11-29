@@ -26,7 +26,7 @@ O frontend fica separado do backend, e o backend é dividido em uma pasta por se
 Cada pasta tem um `README.md` explicando como o serviço é criado e configurado.
 
 ```text
-frontend/              React + TypeScript + Vite (interface web)
+frontend/              React + TypeScript + Vite — consome a API (tipos gerados do openapi.json)
 backend/
   ec2-api/             Amazon EC2  — API principal (FastAPI): auth, fotos, comentários, WebSocket
   lambda/              AWS Lambda  — valida o upload em originals/ e envia a mensagem para a fila
@@ -41,10 +41,11 @@ docs/                  manual dos serviços AWS e enunciado do projeto
 
 ## Executar localmente
 
-**Frontend** (Node.js 18+):
+**Frontend** (Node.js 18+ e pnpm) — detalhes em [`frontend/README.md`](frontend/README.md):
 
 ```bash
 cd frontend
+cp .env.example .env.local      # VITE_API_URL: endereço da API
 pnpm install
 pnpm dev        # http://localhost:5173
 pnpm build      # typecheck + build de produção

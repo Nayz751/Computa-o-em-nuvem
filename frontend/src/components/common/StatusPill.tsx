@@ -1,22 +1,6 @@
-import {
-  REQUEST_STATUS_LABEL,
-  PHOTO_PROCESSING_STATUS_LABEL,
-  type RequestStatus,
-  type PhotoProcessingStatus,
-} from '../../models';
+import type { PhotoStatus } from '../../api';
+import { PHOTO_STATUS_CLASS, PHOTO_STATUS_LABEL } from '../../utils/photo';
 
-type Props = {
-  status: RequestStatus | PhotoProcessingStatus;
-};
-
-export function StatusPill({ status }: Props) {
-  const label = status in REQUEST_STATUS_LABEL
-    ? REQUEST_STATUS_LABEL[status as RequestStatus]
-    : PHOTO_PROCESSING_STATUS_LABEL[status as PhotoProcessingStatus];
-
-  return (
-    <span className={`pill pill--status pill--${status}`}>
-      {label}
-    </span>
-  );
+export function StatusPill({ status }: { status: PhotoStatus }) {
+  return <span className={`pill pill--status pill--${PHOTO_STATUS_CLASS[status]}`}>{PHOTO_STATUS_LABEL[status]}</span>;
 }

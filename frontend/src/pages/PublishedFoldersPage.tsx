@@ -1,50 +1,57 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useApp } from '../context/AppContext';
-import { normalize } from '../services/searchService';
+import { eventsApi } from '../api';
+import { useRealtime } from '../context/RealtimeContext';
+import { useApi } from '../hooks/useApi';
 import { PageLayout } from '../components/layout/PageLayout';
 import { PageIntro } from '../components/common/PageIntro';
 import { AdminNav } from '../components/layout/AdminNav';
 import { SearchBar } from '../components/common/SearchBar';
-import { EmptyState } from '../components/common/Feedback';
+import { Alert, EmptyState, Spinner } from '../components/common/Feedback';
 import { ButtonLink } from '../components/common/Button';
 import { PhotoPreview } from '../components/photos/PhotoPreview';
-import { formatDate, pluralize } from '../utils/format';
- 
+import { formatDate, normalize, pluralize } from '../utils/format';
+
 export function PublishedFoldersPage() {
-  const { state, currentUser } = useApp();
   const [query, setQuery] = useState('');
-  const me = currentUser!.id;
- 
+  const { data: events = [], loading, error, reload } = useApi(() => eventsApi.mine(), []);
+
+  // as contagens por status mudam quando o worker termina uma foto
+  useRealtime(() => reload());
+
   const folders = useMemo(() => {
     const q = normalize(query);
-    return state.events
-      .map((event) => {
-        const photos = state.photos.filter((p) => p.eventId === event.id && p.photographerId === me);
-        return { event, photos };
-      })
-      .filter((f) => f.photos.length > 0 && (!q || normalize(`${f.event.name} ${f.event.city}`).includes(q)))
-      .sort((a, b) => b.event.date.localeCompare(a.event.date));
-  }, [state, me, query]);
- 
+    return events.filter((e) => !q || normalize(`${e.name} ${e.city}`).includes(q));
+  }, [events, query]);
+
   return (
     <PageLayout>
-      <PageIntro line1="Minhas fotografias." eyebrow="ÁREA DO FOTÓGRAFO" description="Consulte suas fotografias publicadas, organizadas por evento."/>
+      <PageIntro line1="Minhas fotografias." eyebrow="ÁREA DO FOTÓGRAFO" description="Consulte suas fotografias, organizadas por evento." />
       <AdminNav />
       <SearchBar eyebrow="PESQUISAR PASTAS" placeholder="Nome do evento ou cidade" value={query} onChange={setQuery} actionLabel="Pesquisar" compact />
-      {folders.length === 0 ? (
-        <EmptyState title={query ? 'Nenhuma pasta encontrada' : 'Você ainda não publicou fotografias'} description={query ? 'Tente outro termo.' : 'Envie suas primeiras fotos para criar uma pasta de evento.'} action={!query && <ButtonLink to="/admin/enviar" variant="accent">＋ Enviar fotos</ButtonLink>} />
+      {error && <Alert>{error}</Alert>}
+      {loading && events.length === 0 ? <Spinner label="Carregando pastas…" /> : folders.length === 0 ? (
+        <EmptyState
+          title={query ? 'Nenhuma pasta encontrada' : 'Você ainda não publicou fotografias'}
+          description={query ? 'Tente outro termo.' : 'Envie suas primeiras fotos para criar uma pasta de evento.'}
+          action={!query && <ButtonLink to="/admin/enviar" variant="accent">＋ Enviar fotos</ButtonLink>}
+        />
       ) : (
         <div className="feed">
-          {folders.map(({ event, photos }) => (
+          {folders.map((event) => (
             <Link key={event.id} to={`/admin/fotos/${event.id}`} className="photo-card folder-post">
               <span className="photo-card__media">
-                <PhotoPreview photo={photos[0]} />
-                <span className="folder-post__count">{pluralize(photos.length, 'fotografia publicada', 'fotografias publicadas')}</span>
+                <PhotoPreview photo={{ id: event.id, title: event.name, imageUrl: null, isOwner: true }} />
+                <span className="folder-post__count">{pluralize(event.photoCount, 'fotografia', 'fotografias')}</span>
               </span>
               <span className="photo-card__body">
                 <span className="photo-card__title">{event.name}</span>
                 <span className="photo-card__meta">{event.city} • {formatDate(event.date)}</span>
+                <span className="photo-card__meta">
+                  {event.publishableCount} publicada{event.publishableCount === 1 ? '' : 's'}
+                  {event.pendingCount > 0 && ` · ${event.pendingCount} em processamento`}
+                  {event.errorCount > 0 && ` · ${event.errorCount} com erro`}
+                </span>
               </span>
             </Link>
           ))}

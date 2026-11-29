@@ -1,12 +1,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
+import { useRealtimeContext } from '../../context/RealtimeContext';
 import { useToast } from '../../context/ToastContext';
 import { Logo } from './Logo';
 
 export function Header() {
-  const { currentUser, logout, notifications, markNotificationAsRead } = useApp();
+  const { currentUser, logout } = useAuth();
+  const { notifications, markAsRead } = useRealtimeContext();
   const { notify } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -16,13 +18,13 @@ export function Header() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const isPhotographer = currentUser?.role === 'photographer';
-  const userNotifications = notifications.filter((n) => n.userId === currentUser?.id);
-  const unreadCount = userNotifications.filter((n) => !n.isRead).length;
+  const isPhotographer = currentUser?.role === 'FOTOGRAFO';
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   useEffect(() => {
     setMenuOpen(false);
     setNavOpen(false);
+    setNotificationsOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -47,8 +49,8 @@ export function Header() {
     };
   }, [menuOpen]);
 
-  const handleLogout = async () => {
-    await logout();
+  const handleLogout = () => {
+    logout();
     notify('info', 'Você saiu da sua conta.');
     navigate('/');
   };
@@ -112,21 +114,21 @@ export function Header() {
                 onClick={() => setNotificationsOpen((v) => !v)}
               >
                 <svg className="nav__notification-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>
-                {unreadCount > 0 && <span className="nav__notification-dot">{unreadCount}</span>}
+                {unreadCount > 0 && <span className="nav__notification-dot" aria-hidden="true" />}
               </button> 
 
               {notificationsOpen && (
                 <div className="menu">
                   <strong>Notificações</strong>
-                  {userNotifications.length === 0 ? (
+                  {notifications.length === 0 ? (
                     <p>Você ainda não tem notificações.</p>
                   ) : (
-                    userNotifications.map((notification) => (
+                    notifications.map((notification) => (
                       <Link
                         key={notification.id}
                         to={`/foto/${notification.photoId}`}
                         onClick={() => {
-                          markNotificationAsRead(notification.id);
+                          markAsRead(notification.id);
                           setNotificationsOpen(false);
                         }}
                       >
@@ -155,7 +157,7 @@ export function Header() {
                 {menuOpen && (
                   <div className="menu" role="menu">
                     <p className="menu__who">
-                      {currentUser.handle}
+                      {currentUser.name}
                       <small>
                         {isPhotographer ? 'Fotógrafo(a)' : 'Usuário comum'}
                       </small>

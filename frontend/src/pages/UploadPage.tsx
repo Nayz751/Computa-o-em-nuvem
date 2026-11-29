@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { useApp } from '../context/AppContext';
+import { errorMessage, eventsApi, photosApi, uploadToS3, type EventSummary } from '../api';
 import { useToast } from '../context/ToastContext';
-import { errorMessage, uploadService } from '../services';
 import { PageLayout } from '../components/layout/PageLayout';
 import { PageIntro } from '../components/common/PageIntro';
 import { AdminNav } from '../components/layout/AdminNav';
@@ -11,42 +10,55 @@ import { Button } from '../components/common/Button';
 import { Alert } from '../components/common/Feedback';
 import { ImageDropzone } from '../components/uploads/ImageDropzone';
 import { ImagePreviewList, type SelectedImage } from '../components/uploads/ImagePreviewList';
+import { contentTypeOf, fingerprintOf, MAX_FILES, validateFile } from '../utils/photo';
 import { pluralize } from '../utils/format';
 
 type Errors = Partial<Record<'event' | 'city' | 'date' | 'price' | 'files', string>>;
+interface Result { eventId: string; eventName: string; sent: number; failed: string[] }
+
+const PARALLEL_UPLOADS = 3;
+
+/** Executa as tarefas com no máximo `limit` ao mesmo tempo. */
+async function runLimited<T>(items: T[], limit: number, task: (item: T) => Promise<void>) {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, async () => {
+    while (queue.length) await task(queue.shift()!);
+  }));
+}
 
 export function UploadPage() {
-  const { state, currentUser, publishPhotos } = useApp();
   const { notify } = useToast();
   const [items, setItems] = useState<SelectedImage[]>([]);
   const [form, setForm] = useState({ eventName: '', city: '', date: '', price: '15.00' });
   const [errors, setErrors] = useState<Errors>({});
   const [fileMessages, setFileMessages] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState<{ count: number; eventName: string } | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
+  const [myEvents, setMyEvents] = useState<EventSummary[]>([]);
   const itemsRef = useRef<SelectedImage[]>([]);
   itemsRef.current = items;
 
   useEffect(() => () => itemsRef.current.forEach((i) => URL.revokeObjectURL(i.url)), []);
-
-  const myEvents = useMemo(() => state.events.filter((e) => e.createdBy === currentUser?.id), [state.events, currentUser]);
+  useEffect(() => { eventsApi.mine().then(setMyEvents).catch(() => undefined); }, []);
 
   const addFiles = (files: File[]) => {
-    setSuccess(null);
-    const problems = uploadService.validateFiles(files);
-    const valid = files.filter((f) => uploadService.validateFiles([f]).length === 0);
+    setResult(null);
+    const problems: string[] = [];
     const known = new Set(items.map((i) => i.key));
     const fresh: SelectedImage[] = [];
-    valid.forEach((file) => {
-      const key = uploadService.fingerprintOf(file);
-      if (known.has(key)) { problems.push(`"${file.name}" já foi selecionada.`); return; }
+    files.forEach((file) => {
+      const problem = validateFile(file);
+      if (problem) return problems.push(problem);
+      const key = fingerprintOf(file);
+      if (known.has(key)) return problems.push(`"${file.name}" já foi selecionada.`);
       known.add(key);
       fresh.push({ key, file, url: URL.createObjectURL(file) });
     });
-    if (items.length + fresh.length > uploadService.MAX_FILES) {
+    if (items.length + fresh.length > MAX_FILES) {
       fresh.forEach((f) => URL.revokeObjectURL(f.url));
-      problems.push(`Limite de ${uploadService.MAX_FILES} fotos por envio.`);
+      problems.push(`Limite de ${MAX_FILES} fotos por envio.`);
     } else {
       setItems((list) => [...list, ...fresh]);
     }
@@ -79,27 +91,62 @@ export function UploadPage() {
 
     setSubmitting(true);
     try {
-      const result = await publishPhotos({ files: items.map((i) => i.file), eventName: form.eventName, city: form.city, date: form.date, price });
+      // 1ª etapa: a API registra as fotos (PENDENTE) e devolve uma URL de upload para cada uma
+      const created = await photosApi.create({
+        eventName: form.eventName.trim(),
+        city: form.city.trim(),
+        date: form.date,
+        price: Math.round(price * 100) / 100,
+        files: items.map((i) => ({ filename: i.file.name, contentType: contentTypeOf(i.file)!, size: i.file.size })),
+      });
+
+      // 2ª etapa: cada arquivo vai direto para o S3; daí em diante o pipeline é assíncrono
+      const failed: string[] = [];
+      let done = 0;
+      setProgress({ done, total: items.length });
+      const pairs = created.uploads.map((upload, index) => ({ upload, item: items[index] }));
+      await runLimited(pairs, PARALLEL_UPLOADS, async ({ upload, item }) => {
+        try {
+          await uploadToS3(upload.uploadUrl, item.file, upload.contentType);
+        } catch {
+          failed.push(item.file.name);
+        }
+        setProgress({ done: ++done, total: items.length });
+      });
+
+      const sent = items.length - failed.length;
       items.forEach((i) => URL.revokeObjectURL(i.url));
       setItems([]);
       setFileMessages([]);
-      setSuccess({ count: result.photos.length, eventName: result.event.name });
-      notify('success', `${pluralize(result.photos.length, 'foto publicada', 'fotos publicadas')} no mural.`);
+      setResult({ eventId: created.event.id, eventName: created.event.name, sent, failed });
+      if (sent > 0) notify('success', `${pluralize(sent, 'foto enviada', 'fotos enviadas')}. Aplicando a marca d’água…`);
+      if (failed.length) notify('error', `${pluralize(failed.length, 'foto não foi enviada', 'fotos não foram enviadas')}.`);
     } catch (e) {
       setError(errorMessage(e));
-      notify('error', 'Não foi possível concluir o envio.');
     } finally {
       setSubmitting(false);
+      setProgress(null);
     }
   };
 
   return (
     <PageLayout>
-      <PageIntro line1="Publicar fotografias." eyebrow="ÁREA DO FOTÓGRAFO" description="Envie suas fotografias, informe os dados do evento e defina o valor por imagem."/>
+      <PageIntro line1="Publicar fotografias." eyebrow="ÁREA DO FOTÓGRAFO" description="Envie suas fotografias, informe os dados do evento e defina o valor por imagem." />
       <AdminNav />
-      {success && (
+      {result && result.sent > 0 && (
         <Alert kind="success">
-          {pluralize(success.count, 'fotografia publicada', 'fotografias publicadas')} em “{success.eventName}”. Já aparece no mural. <Link to="/admin/fotos">Ver fotografias publicadas</Link>
+          {pluralize(result.sent, 'fotografia enviada', 'fotografias enviadas')} para “{result.eventName}”. A marca d’água está sendo
+          aplicada e você será avisado quando {result.sent === 1 ? 'ela aparecer' : 'elas aparecerem'} no mural.{' '}
+          <Link to={`/admin/fotos/${result.eventId}`}>Acompanhar na pasta do evento</Link>
+        </Alert>
+      )}
+      {result && result.failed.length > 0 && (
+        <Alert>
+          Não foi possível enviar: {result.failed.join(', ')}.{' '}
+          {result.failed.length === 1
+            ? 'Ela ficou como “Em processamento” na pasta do evento; exclua-a e envie de novo.'
+            : 'Elas ficaram como “Em processamento” na pasta do evento; exclua-as e envie de novo.'}{' '}
+          {result.sent === 0 && <Link to={`/admin/fotos/${result.eventId}`}>Abrir a pasta do evento</Link>}
         </Alert>
       )}
       {error && <Alert>{error}</Alert>}
@@ -110,7 +157,7 @@ export function UploadPage() {
           {errors.files && <p className="field__error" role="alert">{errors.files}</p>}
           {fileMessages.length > 0 && <Alert>{fileMessages.map((m) => <span key={m} className="block">{m}</span>)}</Alert>}
           <ImagePreviewList items={items} onRemove={removeItem} disabled={submitting} />
-          {items.length > 0 && <p className="field__hint">{pluralize(items.length, 'imagem selecionada', 'imagens selecionadas')}. Remova as que não quiser enviar.</p>}
+          {items.length > 0 && <p className="field__hint">{pluralize(items.length, 'imagem selecionada', 'imagens selecionadas')}. JPG ou PNG, até 10 MB cada.</p>}
         </section>
 
         <section className="card" aria-labelledby="up-event">
@@ -127,9 +174,12 @@ export function UploadPage() {
 
         <section className="card" aria-labelledby="up-wm">
           <h2 id="up-wm">3. Marca d’água e publicação</h2>
-          <p>Após a publicação, as fotografias serão exibidas no mural.Nesta versão, a aplicação da marca d’água é simulada no navegador.</p>
+          <p>
+            As fotos vão direto para o armazenamento na nuvem. Em seguida, a plataforma aplica a marca d’água
+            automaticamente e publica no mural — você recebe uma notificação quando terminar.
+          </p>
           <Button type="submit" variant="accent" loading={submitting}>
-            {submitting ? 'Publicando fotografias…' : 'Publicar fotografias'}
+            {progress ? `Enviando ${progress.done} de ${progress.total}…` : submitting ? 'Preparando envio…' : 'Publicar fotografias'}
           </Button>
         </section>
       </form>

@@ -1,29 +1,35 @@
-
-import type { Photo } from '../../models';
+import { useEffect, useState } from 'react';
+import type { Photo } from '../../api';
 import { cx } from '../../utils/cx';
+import { toneFor } from '../../utils/photo';
 
 interface Props {
-  photo: Pick<Photo, 'tone' | 'previewUrl' | 'originalUrl' | 'title'>;
+  photo: Pick<Photo, 'id' | 'title' | 'imageUrl' | 'isOwner'>;
   size?: 'card' | 'detail' | 'thumb';
-  variant?: 'watermarked' | 'original';
 }
 
-/** Exibe a prévia pública ou a imagem original autorizada pela API. */
-export function PhotoPreview({ photo, size = 'card', variant = 'watermarked' }: Props) {
-  const imageUrl = variant === 'original'
-    ? photo.originalUrl
-    : photo.previewUrl;
+/**
+ * Exibe a imagem da foto pela URL pré-assinada que a API escolheu para quem está vendo
+ * (original para o dono, marca d'água para os demais). Sem imagem disponível — foto ainda não enviada
+ * ao S3, ou URL expirada — mostra um placeholder.
+ */
+export function PhotoPreview({ photo, size = 'card' }: Props) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [photo.imageUrl]);
+  const title = photo.title ?? 'Fotografia';
+  const showImage = photo.imageUrl && !failed;
 
   return (
-    <div className={cx('photo-preview', `photo-preview--${photo.tone}`, `photo-preview--${size}`)}>
-      {imageUrl ? (
+    <div className={cx('photo-preview', `photo-preview--${toneFor(photo.id)}`, `photo-preview--${size}`)}>
+      {showImage ? (
         <img
-          src={imageUrl}
-          alt={`${variant === 'watermarked' ? 'Prévia com marca d’água' : 'Foto original'}: ${photo.title}`}
+          src={photo.imageUrl!}
+          alt={`${photo.isOwner ? 'Foto original' : 'Prévia com marca d’água'}: ${title}`}
           loading="lazy"
+          onError={() => setFailed(true)}
         />
       ) : (
-        <div className="photo-preview__backdrop" role="img" aria-label={`Prévia: ${photo.title}`}>
+        <div className="photo-preview__backdrop" role="img" aria-label={`Prévia indisponível: ${title}`}>
           <span className="photo-preview__runner photo-preview__runner--a" />
           <span className="photo-preview__runner photo-preview__runner--b" />
           <span className="photo-preview__runner photo-preview__runner--c" />

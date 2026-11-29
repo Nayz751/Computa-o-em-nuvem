@@ -23,9 +23,9 @@ export function AppRoutes() {
 
       <Route path="/perfil" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
 
-      <Route path="/admin/enviar" element={<ProtectedRoute role="photographer"><UploadPage /></ProtectedRoute>} />
-      <Route path="/admin/fotos" element={<ProtectedRoute role="photographer"><PublishedFoldersPage /></ProtectedRoute>} />
-      <Route path="/admin/fotos/:eventId" element={<ProtectedRoute role="photographer"><FolderDetailPage /></ProtectedRoute>} />
+      <Route path="/admin/enviar" element={<ProtectedRoute role="FOTOGRAFO"><UploadPage /></ProtectedRoute>} />
+      <Route path="/admin/fotos" element={<ProtectedRoute role="FOTOGRAFO"><PublishedFoldersPage /></ProtectedRoute>} />
+      <Route path="/admin/fotos/:eventId" element={<ProtectedRoute role="FOTOGRAFO"><FolderDetailPage /></ProtectedRoute>} />
 
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

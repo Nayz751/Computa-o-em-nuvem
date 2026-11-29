@@ -1,77 +1,94 @@
-import { useMemo, useState } from 'react';
-import { useApp } from '../context/AppContext';
+import { useEffect, useState } from 'react';
+import { photosApi, type Photo } from '../api';
+import { useRealtime } from '../context/RealtimeContext';
+import { useApi } from '../hooks/useApi';
 import { PageLayout } from '../components/layout/PageLayout';
 import { PageIntro } from '../components/common/PageIntro';
 import { SearchBar } from '../components/common/SearchBar';
-import { SegmentedControl } from '../components/common/SegmentedControl';
-import { EmptyState } from '../components/common/Feedback';
+import { Alert, Spinner } from '../components/common/Feedback';
+import { Button } from '../components/common/Button';
 import { PhotoGrid } from '../components/photos/PhotoGrid';
-import { EventCard } from '../components/photos/EventCard';
-import { PhotographerCard } from '../components/photos/PhotographerCard';
-import { searchService } from '../services';
-import type { SearchScope } from '../models';
 
-type Filter = { type: 'event' | 'photographer'; id: string } | null;
+const PAGE = 60;
 
-const SCOPES: { value: SearchScope; label: string }[] = [
-  { value: 'photos', label: 'Fotografias' },
-  { value: 'events', label: 'Eventos' },
-  { value: 'photographers', label: 'Fotógrafos' },
-];
+/** Espera o usuário parar de digitar antes de buscar na API. */
+function useDebounced(value: string, ms = 350) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), ms);
+    return () => window.clearTimeout(timer);
+  }, [value, ms]);
+  return debounced;
+}
 
 export function MuralPage() {
-  const { state, eventsById, usersById } = useApp();
   const [query, setQuery] = useState('');
-  const [scope, setScope] = useState<SearchScope>('photos');
-  const [filter, setFilter] = useState<Filter>(null);
+  const q = useDebounced(query.trim());
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const { data: photos = [], loading, error, reload, setData } = useApi(async () => {
+    const page = await photosApi.list({ q, limit: PAGE });
+    setHasMore(page.length === PAGE);
+    return page;
+  }, [q]);
 
-  const data = useMemo(() => ({ photos: state.photos, events: state.events, users: state.users }), [state.photos, state.events, state.users]);
+  // tempo real: foto publicada entra no topo; foto apagada sai do mural
+  useRealtime(async (message) => {
+    if (message.type === 'photo.deleted') {
+      setData((list) => list?.filter((p) => p.id !== message.data.photoId));
+      return;
+    }
+    if (message.type === 'photo.published' && !q) {
+      try {
+        const photo = await photosApi.get(message.data.photoId);
+        setData((list) => [photo, ...(list ?? []).filter((p) => p.id !== photo.id)]);
+      } catch {
+        /* foi apagada nesse meio-tempo */
+      }
+    }
+  });
 
-  const photos = useMemo(() => {
-    const result = searchService.searchPhotos(data, query, {
-      eventId: filter?.type === 'event' ? filter.id : undefined,
-      photographerId: filter?.type === 'photographer' ? filter.id : undefined,
-    });
-    return [...result].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [data, query, filter]);
-  const events = useMemo(() => searchService.searchEvents(data, query), [data, query]);
-  const photographers = useMemo(() => searchService.searchPhotographers(data, query), [data, query]);
-
-  const countFor = (key: 'eventId' | 'photographerId', id: string) => state.photos.filter((p) => p[key] === id).length;
-  const select = (next: Exclude<Filter, null>) => { setFilter(next); setScope('photos'); setQuery(''); };
-  const filterLabel = filter
-    ? filter.type === 'event' ? `Evento: ${eventsById.get(filter.id)?.name ?? ''}` : `Fotógrafo: ${usersById.get(filter.id)?.handle ?? ''}`
-    : '';
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const page = await photosApi.list({ q, limit: PAGE, offset: photos.length });
+      setHasMore(page.length === PAGE);
+      setData((list) => {
+        const known = new Set((list ?? []).map((p) => p.id));
+        return [...(list ?? []), ...page.filter((p: Photo) => !known.has(p.id))];
+      });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   return (
     <PageLayout>
       <PageIntro line1="A corrida passa." line2="A memória fica." description="Encontre seus registros. Reviva cada chegada." />
       <SearchBar
         eyebrow="ENCONTRE SUAS FOTOS"
-        placeholder={scope === 'events' ? 'Busque por evento ou cidade' : scope === 'photographers' ? 'Busque por fotógrafo' : 'Busque por prova, cidade ou fotógrafo'}
-        value={query} onChange={setQuery} actionLabel="Buscar fotos"
+        placeholder="Busque por prova, cidade ou fotógrafo"
+        value={query}
+        onChange={setQuery}
+        actionLabel="Buscar fotos"
       />
-      <div className="toolbar">
-        <SegmentedControl label="Pesquisar em" options={SCOPES} value={scope} onChange={setScope} />
-        {filter && (
-          <button type="button" className="chip" onClick={() => setFilter(null)} aria-label={`Remover filtro: ${filterLabel}`}>{filterLabel} <span aria-hidden="true">×</span></button>
-        )}
-      </div>
 
       <section aria-labelledby="mural-title">
-        <h2 id="mural-title" className="section-title">{scope === 'photos' ? 'Fotos recentes' : scope === 'events' ? 'Eventos' : 'Fotógrafos'}</h2>
-        <p className="section-sub">
-          {scope === 'photos' ? 'Momentos capturados em provas e corridas' : scope === 'events' ? 'Selecione um evento para ver suas fotos' : 'Selecione um fotógrafo para ver suas fotos'}
-        </p>
-        {scope === 'photos' && <PhotoGrid photos={photos} />}
-        {scope === 'events' && (events.length === 0 ? <EmptyState title="Nenhum evento encontrado" /> : (
-          <div className="grid grid--info">{events.map((e) => <EventCard key={e.id} event={e} photoCount={countFor('eventId', e.id)} onSelect={() => select({ type: 'event', id: e.id })} />)}</div>
-        ))}
-        {scope === 'photographers' && (photographers.length === 0 ? <EmptyState title="Nenhum fotógrafo encontrado" /> : (
-          <div className="grid grid--info">{photographers.map((u) => <PhotographerCard key={u.id} user={u} photoCount={countFor('photographerId', u.id)} onSelect={() => select({ type: 'photographer', id: u.id })} />)}</div>
-        ))}
+        <h2 id="mural-title" className="section-title">{q ? `Resultados para “${q}”` : 'Fotos recentes'}</h2>
+        <p className="section-sub">Momentos capturados em provas e corridas. Novas fotos aparecem aqui automaticamente.</p>
+        {error && (
+          <Alert>
+            {error} <button type="button" className="link-btn" onClick={reload}>Tentar de novo</button>
+          </Alert>
+        )}
+        {loading && photos.length === 0 ? <Spinner label="Carregando fotos…" /> : !error && <PhotoGrid photos={photos} />}
+        {hasMore && (
+          <div className="btn-row">
+            <Button variant="outline" onClick={loadMore} loading={loadingMore}>Carregar mais fotos</Button>
+          </div>
+        )}
       </section>
-      <p className="footnote">As imagens do mural aparecem com marca d’água até a visualização do original.</p>
+      <p className="footnote">As imagens do mural aparecem com marca d’água. O fotógrafo vê as próprias fotos sem marca.</p>
     </PageLayout>
   );
 }

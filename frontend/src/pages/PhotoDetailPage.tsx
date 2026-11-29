@@ -1,77 +1,87 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useApp } from '../context/AppContext';
+import { useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { commentsApi, errorMessage, photosApi } from '../api';
+import { useAuth } from '../context/AuthContext';
+import { useRealtime } from '../context/RealtimeContext';
 import { useToast } from '../context/ToastContext';
-import { errorMessage } from '../services';
+import { useApi } from '../hooks/useApi';
 import { PageLayout } from '../components/layout/PageLayout';
 import { PhotoPreview } from '../components/photos/PhotoPreview';
+import { EditPhotoModal } from '../components/photos/EditPhotoModal';
 import { Button, ButtonLink } from '../components/common/Button';
 import { ConfirmModal } from '../components/common/Modal';
-import { Alert, EmptyState } from '../components/common/Feedback';
+import { Alert, EmptyState, Spinner } from '../components/common/Feedback';
 import { StatusPill } from '../components/common/StatusPill';
-import { OriginalModal } from '../components/requests/OriginalModal';
-import { formatDate, formatPrice, pluralize } from '../utils/format';
-
-type Dialog = null | 'request' | 'cancel' | 'delete' | 'download';
+import { formatDate, formatDateTime, formatPrice } from '../utils/format';
 
 export function PhotoDetailPage() {
   const { photoId = '' } = useParams();
-  const { state, currentUser, photosById, eventsById, usersById, requestForPhoto, requestOriginal, cancelRequest, deletePhoto, comments, addComment } = useApp();
-  const [commentText, setCommentText] = useState('');
+  const { currentUser } = useAuth();
   const { notify } = useToast();
   const navigate = useNavigate();
-  const location = useLocation();
-  const [dialog, setDialog] = useState<Dialog>(null);
-  const [busy, setBusy] = useState(false);
-  const resumed = useRef(false);
+  const photoQuery = useApi(() => photosApi.get(photoId), [photoId, currentUser?.id]);
+  const commentsQuery = useApi(() => commentsApi.list(photoId), [photoId]);
+  const [dialog, setDialog] = useState<null | 'edit' | 'delete'>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [removed, setRemoved] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [sending, setSending] = useState(false);
 
-  const photo = photosById.get(photoId);
-  const request = photo ? requestForPhoto(photo.id) : undefined;
-  const status = request?.status ?? 'not_requested';
-  const hasActive = status === 'pending' || status === 'fulfilled';
-  const isRunner = currentUser?.role === 'runner';
+  const photo = photoQuery.data;
 
-  // Após login/cadastro, retoma o contexto da solicitação que o visitante iniciou.
-  useEffect(() => {
-    const resume = (location.state as { resumeRequest?: boolean } | null)?.resumeRequest;
-    if (resume && isRunner && photo && !hasActive && !resumed.current) {
-      resumed.current = true;
-      setDialog('request');
-      navigate(location.pathname, { replace: true, state: null });
-    }
-  }, [location, isRunner, photo, hasActive, navigate]);
+  // tempo real: status desta foto mudou ou ela foi apagada
+  useRealtime((message) => {
+    if (message.data.photoId !== photoId) return;
+    if (message.type === 'photo.deleted') setRemoved(true);
+    else photoQuery.reload();
+  });
 
+  if (removed || photoQuery.errorCode === 'NOT_FOUND') {
+    return (
+      <PageLayout>
+        <EmptyState title="Fotografia não encontrada" description="Ela pode ter sido removida pelo fotógrafo."
+          action={<ButtonLink to="/">Voltar ao mural</ButtonLink>} />
+      </PageLayout>
+    );
+  }
   if (!photo) {
     return (
       <PageLayout>
-        <EmptyState title="Fotografia não encontrada" description="Ela pode ter sido removida pelo fotógrafo." action={<ButtonLink to="/">Voltar ao mural</ButtonLink>} />
+        {photoQuery.error ? <Alert>{photoQuery.error}</Alert> : <Spinner label="Carregando fotografia…" />}
       </PageLayout>
     );
   }
 
-  const event = eventsById.get(photo.eventId);
-  const photographer = usersById.get(photo.photographerId);
-  const isOwner = currentUser?.id === photo.photographerId;
-  const related = state.requests.filter((r) => r.photoId === photo.id);
-  const relatedPending = related.filter((r) => r.status === 'pending').length;
+  const { event, photographer, isOwner } = photo;
+  const comments = commentsQuery.data ?? [];
 
-  const run = async (action: () => Promise<void>, success: string) => {
-    setBusy(true);
+  const confirmDelete = async () => {
+    setDeleting(true);
     try {
-      await action();
-      notify('success', success);
-      setDialog(null);
-      return true;
+      await photosApi.remove(photo.id);
+      notify('success', 'Fotografia excluída.');
+      navigate(`/admin/fotos/${event.id}`);
     } catch (e) {
       notify('error', errorMessage(e));
+      setDeleting(false);
       setDialog(null);
-      return false;
-    } finally {
-      setBusy(false);
     }
   };
 
-  const goLogin = (to: '/entrar' | '/cadastro') => navigate(to, { state: { from: `/foto/${photo.id}`, resumeRequest: true } });
+  const sendComment = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!commentText.trim()) return;
+    setSending(true);
+    try {
+      const comment = await commentsApi.create(photo.id, commentText.trim());
+      commentsQuery.setData((list) => [...(list ?? []), comment]);
+      setCommentText('');
+    } catch (err) {
+      notify('error', errorMessage(err));
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <PageLayout>
@@ -79,129 +89,79 @@ export function PhotoDetailPage() {
 
       <header className="detail__head">
         <h1 className="intro__title intro__title--md">Uma lembrança de cada quilômetro.</h1>
-        <p className="intro__text">{event ? `${event.name}  •  ${formatDate(event.date)}` : photo.title}</p>
+        <p className="intro__text">{event.name}  •  {formatDate(event.date)}</p>
       </header>
       <div className="detail">
         <div className="detail__media">
           <span className="pill pill--dark detail__badge">
-            {isOwner ? 'VISUALIZAÇÃO DO FOTÓGRAFO' : 'PRÉVIA COM MARCA D’ÁGUA'}
+            {isOwner ? 'ORIGINAL — VISÍVEL SÓ PARA VOCÊ' : 'PRÉVIA COM MARCA D’ÁGUA'}
           </span>
-          <PhotoPreview photo={photo} size="detail" variant={isOwner ? 'original' : 'watermarked'}/>
+          <PhotoPreview photo={photo} size="detail" />
         </div>
         <aside className="detail__panel" aria-label="Informações da fotografia">
           <h2 className="detail__title">O momento é seu.</h2>
           <p className="detail__label">Fotógrafo(a)</p>
-          <p className="detail__value">{photographer?.handle ?? '—'}</p>
+          <p className="detail__value">{photographer.name}</p>
           <hr className="divider" />
           <p className="detail__label">Sobre esta foto</p>
-          <p className="detail__text">{photo.title} — {event ? `${event.name}, ${event.city}.` : ''} Um registro da sua prova.</p>
+          <p className="detail__text">{photo.title} — {event.name}, {event.city}.</p>
           <p className="detail__label">Valor da foto</p>
           <p className="detail__price">{formatPrice(photo.price)}</p>
 
-          <div className="detail__actions">
-            {!currentUser && (
-              <>
-                <Button variant="accent" block onClick={() => goLogin('/entrar')}>Entrar para solicitar original</Button>
-                <Button variant="outline" block onClick={() => goLogin('/cadastro')}>Criar cadastro</Button>
-                <p className="field__hint">Você precisa estar autenticado como corredor para solicitar a foto original.</p>
-              </>
-            )}
-            {isRunner && (
-              <>
-                {request && <p className="detail__status">Sua solicitação: <StatusPill status={status} /></p>}
-                {status === 'pending' && (
-                  <>
-                    <Button block disabled>Solicitação pendente</Button>
-                    <Button variant="outline" block onClick={() => setDialog('cancel')}>Cancelar solicitação</Button>
-                  </>
-                )}
-                {status === 'fulfilled' && <Button variant="accent" block onClick={() => setDialog('download')}>Ver / baixar original</Button>}
-                {(status === 'not_requested' || status === 'declined' || status === 'cancelled') && (
-                  <Button variant="accent" block onClick={() => setDialog('request')}>
-                    {status === 'not_requested' ? 'Solicitar original' : 'Solicitar novamente'}
-                  </Button>
-                )}
-                {status === 'declined' && <p className="field__hint">O fotógrafo recusou o envio anterior. O download segue bloqueado.</p>}
-              </>
-            )}
-            {isOwner && (
-              <>
-                <Alert kind="info">Esta é uma das suas fotografias. {pluralize(related.length, 'solicitação', 'solicitações')} ({relatedPending} pendente{relatedPending === 1 ? '' : 's'}).</Alert>
-                <ButtonLink to={`/admin/fotos/${photo.eventId}`} variant="outline" block>Abrir pasta do evento</ButtonLink>
-                <Button variant="danger" block onClick={() => setDialog('delete')}>Excluir fotografia</Button>
-              </>
-            )}
-            {currentUser?.role === 'photographer' && !isOwner && (
-              <Alert kind="info">Você está vendo a fotografia de outro profissional. Somente o autor pode administrá-la.</Alert>
-            )}
-          </div>
+          {isOwner && (
+            <div className="detail__actions">
+              <p className="detail__status">Status: <StatusPill status={photo.status} /></p>
+              {photo.status === 'PENDENTE' && (
+                <Alert kind="info">A marca d’água está sendo aplicada. Esta página se atualiza sozinha quando terminar.</Alert>
+              )}
+              {photo.status === 'ERRO' && <Alert>{photo.errorMessage ?? 'Não foi possível processar esta foto.'}</Alert>}
+              <Button variant="outline" block onClick={() => setDialog('edit')}>Editar título e valor</Button>
+              <ButtonLink to={`/admin/fotos/${event.id}`} variant="outline" block>Abrir pasta do evento</ButtonLink>
+              <Button variant="danger" block onClick={() => setDialog('delete')}>Excluir fotografia</Button>
+            </div>
+          )}
         </aside>
       </div>
-      <p className="footnote">A versão original é disponibilizada pelo fotógrafo. A prévia pública mantém a marca d’água.</p>
+      <p className="footnote">O original fica protegido: só o fotógrafo o vê. A prévia pública mantém a marca d’água.</p>
 
-      
-      <section className="detail__comments">
-        <h2>Comentários</h2>
-
-        {comments.filter((comment) => comment.photoId === photo.id).length === 0 ? (
+      <section className="detail__comments" aria-labelledby="comments-title">
+        <h2 id="comments-title">Comentários</h2>
+        {commentsQuery.loading && comments.length === 0 && <Spinner label="Carregando comentários…" />}
+        {commentsQuery.error && <Alert>{commentsQuery.error}</Alert>}
+        {!commentsQuery.loading && !commentsQuery.error && comments.length === 0 && (
           <p className="field__hint">Ainda não há comentários nesta fotografia.</p>
-        ) : (
-          comments
-            .filter((comment) => comment.photoId === photo.id)
-            .map((comment) => (
-              <article key={comment.id} className="detail__comment">
-                <strong>{usersById.get(comment.userId)?.name ?? 'Usuário'}</strong>
-                <p>{comment.content}</p>
-                <small>{formatDate(comment.createdAt)}</small>
-              </article>
-            ))
         )}
+        {comments.map((comment) => (
+          <article key={comment.id} className="detail__comment">
+            <strong>{comment.author.name}</strong>
+            <p>{comment.body}</p>
+            <small>{formatDateTime(comment.createdAt)}</small>
+          </article>
+        ))}
 
         {currentUser ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!commentText.trim()) return;
-              addComment(photo.id, commentText);
-              setCommentText('');
-              notify('success', 'Comentário publicado!');
-            }}
-          >
+          <form onSubmit={sendComment}>
             <label htmlFor="photo-comment">Deixe seu comentário</label>
-            <textarea
-              id="photo-comment"
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              placeholder="Escreva algo sobre esta fotografia..."
-              maxLength={500}
-              required
-            />
-            <Button type="submit" disabled={!commentText.trim()}>
-              Comentar
-            </Button>
+            <textarea id="photo-comment" value={commentText} onChange={(e) => setCommentText(e.target.value)}
+              placeholder="Escreva algo sobre esta fotografia..." maxLength={1000} required />
+            <Button type="submit" loading={sending} disabled={!commentText.trim()}>Comentar</Button>
           </form>
         ) : (
-          <p className="field__hint">Entre na sua conta para comentar.</p>
+          <p className="field__hint">
+            <Link to="/entrar" state={{ from: `/foto/${photo.id}` }}>Entre na sua conta</Link> para comentar.
+          </p>
         )}
       </section>
 
-      {dialog === 'request' && (
-        <ConfirmModal title="Solicitar fotografia original" confirmLabel="Enviar solicitação" loading={busy}
-          message={<>O fotógrafo <strong>{photographer?.handle}</strong> receberá seu pedido e poderá autorizar ou recusar o envio da imagem original de “{photo.title}”.</>}
-          onCancel={() => setDialog(null)} onConfirm={() => run(() => requestOriginal(photo.id), 'Solicitação enviada! Acompanhe em “Minhas solicitações”.')} />
-      )}
-      {dialog === 'cancel' && request && (
-        <ConfirmModal title="Cancelar solicitação" confirmLabel="Cancelar solicitação" cancelLabel="Manter" danger loading={busy}
-          message="Tem certeza de que deseja cancelar esta solicitação pendente?"
-          onCancel={() => setDialog(null)} onConfirm={() => run(() => cancelRequest(request.id), 'Solicitação cancelada.')} />
+      {dialog === 'edit' && (
+        <EditPhotoModal photo={photo} onClose={() => setDialog(null)}
+          onSaved={(updated) => { photoQuery.setData(() => updated); setDialog(null); notify('success', 'Fotografia atualizada.'); }} />
       )}
       {dialog === 'delete' && (
-        <ConfirmModal title="Excluir fotografia" confirmLabel="Excluir" danger loading={busy}
-          message={<>Excluir <strong>{photo.title}</strong>? Esta ação não pode ser desfeita.{related.length > 0 && <> Há {pluralize(related.length, 'solicitação relacionada', 'solicitações relacionadas')}{relatedPending > 0 && <> — {pluralize(relatedPending, 'pendente será cancelada', 'pendentes serão canceladas')}</>}. Corredores já atendidos perderão o acesso ao download.</>}</>}
-          onCancel={() => setDialog(null)}
-          onConfirm={async () => { if (await run(() => deletePhoto(photo.id), 'Fotografia excluída.')) navigate(`/admin/fotos/${photo.eventId}`); }} />
+        <ConfirmModal title="Excluir fotografia" confirmLabel="Excluir" danger loading={deleting}
+          message={<>Excluir <strong>{photo.title}</strong>? A foto, os comentários e os arquivos serão apagados. Esta ação não pode ser desfeita.</>}
+          onCancel={() => setDialog(null)} onConfirm={confirmDelete} />
       )}
-      {dialog === 'download' && request && <OriginalModal request={request} onClose={() => setDialog(null)} />}
     </PageLayout>
   );
 }

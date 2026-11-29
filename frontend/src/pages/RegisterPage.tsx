@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useApp } from '../context/AppContext';
+import { errorMessage, type UserRole } from '../api';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { authService, errorMessage } from '../services';
-import type { UserRole } from '../models';
+import { isValidEmail } from '../utils/format';
 import { AuthLayout } from '../components/layout/AuthLayout';
 import { TextField } from '../components/common/TextField';
 import { Button } from '../components/common/Button';
@@ -12,10 +12,10 @@ import { Alert } from '../components/common/Feedback';
 type Errors = Partial<Record<'name' | 'email' | 'password' | 'confirmPassword', string>>;
 
 export function RegisterPage() {
-  const { register } = useApp();
+  const { register } = useAuth();
   const { notify } = useToast();
   const location = useLocation();
-  const [role, setRole] = useState<UserRole>('runner');
+  const [role, setRole] = useState<UserRole>('USUARIO');
   const [form, setForm] = useState({ name: '', email: '', password: '', confirmPassword: '' });
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState('');
@@ -28,7 +28,7 @@ export function RegisterPage() {
     const next: Errors = {};
     if (form.name.trim().length < 2) next.name = 'Informe seu nome.';
     if (!form.email.trim()) next.email = 'Informe seu e-mail.';
-    else if (!authService.isValidEmail(form.email)) next.email = 'Informe um e-mail válido.';
+    else if (!isValidEmail(form.email)) next.email = 'Informe um e-mail válido.';
     if (form.password.length < 6) next.password = 'A senha deve ter ao menos 6 caracteres.';
     if (form.confirmPassword !== form.password) next.confirmPassword = 'As senhas não conferem.';
     setErrors(next);
@@ -36,7 +36,7 @@ export function RegisterPage() {
     if (Object.keys(next).length) return;
     setLoading(true);
     try {
-      const user = await register({ ...form, role });
+      const user = await register({ name: form.name.trim(), email: form.email.trim(), password: form.password, role });
       notify('success', `Conta criada com sucesso! Bem-vindo(a), ${user.name.split(' ')[0]}.`);
     } catch (e) {
       setFormError(errorMessage(e));
@@ -53,7 +53,7 @@ export function RegisterPage() {
         {formError && <Alert>{formError}</Alert>}
         <fieldset className="role-select">
           <legend className="visually-hidden">Tipo de perfil</legend>
-          {([['runner', 'Sou corredor(a)'], ['photographer', 'Sou fotógrafo(a)']] as const).map(([value, label]) => (
+          {([['USUARIO', 'Sou corredor(a)'], ['FOTOGRAFO', 'Sou fotógrafo(a)']] as const).map(([value, label]) => (
             <label key={value} className={role === value ? 'role-select__item is-selected' : 'role-select__item'}>
               <input type="radio" name="role" value={value} checked={role === value} onChange={() => setRole(value)} />
               {label}
