@@ -64,6 +64,18 @@ AFTER UPDATE OF status ON photos
 FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status)
 EXECUTE FUNCTION notify_photo_status();
 
+-- Foto apagada pelo fotógrafo: avisa a API para tirá-la do mural de quem estiver vendo
+CREATE OR REPLACE FUNCTION notify_photo_deleted() RETURNS trigger AS $$
+BEGIN
+  PERFORM pg_notify('photo_status', json_build_object(
+    'id', OLD.id, 'ownerId', OLD.owner_id, 'deleted', true)::text);
+  RETURN OLD;
+END; $$ LANGUAGE plpgsql;
+
+CREATE TRIGGER photo_deleted
+AFTER DELETE ON photos
+FOR EACH ROW EXECUTE FUNCTION notify_photo_deleted();
+
 -- Usuário da aplicação (API e worker), sem privilégios de administrador.
 -- Troque a senha antes de rodar e não a versione.
 -- CREATE USER tracemark_app WITH PASSWORD 'TROQUE_ESTA_SENHA';

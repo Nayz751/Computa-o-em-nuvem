@@ -13,7 +13,7 @@ def test_corredor_nao_publica_foto(client, api):
     res = client.post(
         "/photos",
         json={"eventName": "X", "city": "Y", "date": "2026-11-15", "price": 10,
-              "files": [{"filename": "a.jpg", "contentType": "image/jpeg"}]},
+              "files": [{"filename": "a.jpg", "contentType": "image/jpeg", "size": 1000}]},
         headers=corredor["headers"],
     )
     assert res.status_code == 403
@@ -30,11 +30,23 @@ def test_extensao_invalida_e_recusada_antes_do_upload(client, api):
     res = client.post(
         "/photos",
         json={"eventName": "X", "city": "Y", "date": "2026-11-15", "price": 10,
-              "files": [{"filename": "virus.exe", "contentType": "image/jpeg"}]},
+              "files": [{"filename": "virus.exe", "contentType": "image/jpeg", "size": 1000}]},
         headers=fotografo["headers"],
     )
     assert res.status_code == 422
     assert "virus.exe" in res.json()["message"]
+
+
+def test_arquivo_acima_de_10_mb_e_recusado_antes_do_upload(client, api):
+    fotografo = api.register("FOTOGRAFO")
+    res = client.post(
+        "/photos",
+        json={"eventName": "X", "city": "Y", "date": "2026-11-15", "price": 10,
+              "files": [{"filename": "enorme.jpg", "contentType": "image/jpeg", "size": 11 * 1024 * 1024}]},
+        headers=fotografo["headers"],
+    )
+    assert res.status_code == 422
+    assert res.json()["message"] == "Arquivos acima de 10 MB: enorme.jpg."
 
 
 def test_publicar_cria_fotos_pendentes_com_url_de_upload(api):

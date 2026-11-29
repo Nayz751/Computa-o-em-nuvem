@@ -22,10 +22,11 @@ Com a API rodando, a documentação interativa fica em `http://HOST:8000/docs`.
 | HTTP | `code` | Quando |
 | --- | --- | --- |
 | 401 | `UNAUTHENTICATED` | sem token, token inválido/expirado, login errado |
-| 403 | `FORBIDDEN` | perfil sem permissão (ex.: corredor publicando foto) |
+| 403 | `FORBIDDEN` | perfil sem permissão (ex.: corredor publicando foto, apagar foto de outro) |
 | 404 | `NOT_FOUND` | recurso inexistente **ou** que você não pode ver (foto pendente de outro fotógrafo) |
 | 409 | `DUPLICATE` | e-mail já cadastrado |
-| 422 | `VALIDATION` | campo inválido ou extensão de arquivo não aceita |
+| 422 | `VALIDATION` | campo inválido, extensão não aceita ou arquivo acima de 10 MB |
+| 502 | `UNKNOWN` | o S3 não confirmou a exclusão dos arquivos; nada foi apagado, pode tentar de novo |
 
 ## Rotas
 
@@ -37,6 +38,7 @@ Com a API rodando, a documentação interativa fica em `http://HOST:8000/docs`.
 | `POST /photos` | fotógrafo | `201 CreatePhotosResponse` |
 | `GET /photos?q=&eventId=&mine=&limit=&offset=` | público | `PhotoOut[]` |
 | `GET /photos/{id}` | público | `PhotoOut` |
+| `DELETE /photos/{id}` | dono da foto | `204` sem corpo |
 | `GET /photos/{id}/comments` | público | `CommentOut[]` |
 | `POST /photos/{id}/comments` | logado | `201 CommentOut` |
 | `GET /events/mine` | fotógrafo | `EventSummary[]` |
@@ -56,7 +58,7 @@ Com a API rodando, a documentação interativa fica em `http://HOST:8000/docs`.
 ## Fluxo de publicação (duas etapas)
 
 ```text
-1. POST /photos  {eventName, city, date, price, files: [{filename, contentType}]}
+1. POST /photos  {eventName, city, date, price, files: [{filename, contentType, size}]}
    ← 201 {event, uploads: [{photo (PENDENTE), uploadUrl, contentType}]}
 
 2. Para cada upload:  PUT <uploadUrl>   header Content-Type: <contentType>   corpo: o arquivo
@@ -67,7 +69,8 @@ Com a API rodando, a documentação interativa fica em `http://HOST:8000/docs`.
 ```
 
 - Arquivos aceitos: `.jpg`, `.jpeg`, `.png` (`contentType` `image/jpeg` ou `image/png`), até 30 por envio e
-  10 MB cada (limite verificado pela Lambda).
+  10 MB cada. `size` é o tamanho em bytes (`File.size` no navegador). A API recusa antes de gerar a URL, e a
+  Lambda confere de novo o tamanho real: se passar de 10 MB, a foto vira `ERRO` com o motivo em `errorMessage`.
 - O `Content-Type` do PUT tem que ser **idêntico** ao `contentType` devolvido; senão o S3 responde 403.
 - Se o PUT falhar, a foto fica `PENDENTE`. O fotógrafo a vê em `GET /photos?mine=true`.
 - Eventos são reaproveitados: mesmo fotógrafo, mesmo nome (sem diferenciar maiúsculas) e mesma data → mesmo `event.id`.
@@ -81,12 +84,21 @@ fechada com código `1008`. O cliente não precisa enviar nada; pode mandar `"pi
 | --- | --- | --- |
 | `photo.published` | todos | o worker publicou a foto: atualize o mural; para o dono, é a notificação de publicação |
 | `photo.error` | só o dono | o processamento falhou |
+| `photo.deleted` | todos | o fotógrafo apagou a foto: remova do mural (e saia da página da foto, se estiver nela) |
 
 ```json
 { "type": "photo.published", "data": { "photoId": "…", "ownerId": "…", "status": "PUBLICAVEL" } }
+{ "type": "photo.deleted",   "data": { "photoId": "…", "ownerId": "…" } }
 ```
 
-A mensagem traz só os ids: o front busca `GET /photos/{photoId}` para obter a foto com a URL certa para quem está vendo.
+A mensagem traz só os ids: em `photo.published`/`photo.error`, o front busca `GET /photos/{photoId}` para obter a
+foto com a URL certa para quem está vendo.
+
+## Apagar foto
+
+`DELETE /photos/{id}` apaga o registro, os comentários e os dois arquivos no S3 (original e marca d'água).
+Primeiro o registro é removido sem commit; o commit só acontece depois de o S3 confirmar. Se o S3 falhar, a resposta
+é `502` e nada é apagado.
 
 ## Mudando o contrato
 

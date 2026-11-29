@@ -11,6 +11,11 @@ Antes de colar no console, troque `REGIAO`, `CONTA` (12 dígitos) e `BUCKET` pel
 | `ecsTaskExecutionRole` | Agente do ECS (baixa imagem do ECR, envia logs) | gerenciada `AmazonECSTaskExecutionRolePolicy` |
 | `ecsInstanceRole` | EC2 do cluster ECS | gerenciada `AmazonEC2ContainerServiceforEC2Role` |
 
+**Por que a API pode apagar no S3?** A rota `DELETE /photos/{id}` remove o original e a versão com marca
+d'água quando o fotógrafo apaga a foto. A permissão `s3:DeleteObject` vale só para `originals/*` e
+`watermarked/*`, e a API só chama essa ação depois de conferir que quem pede é o dono da foto.
+O worker continua sem poder apagar nada.
+
 **Como criar:** IAM → Roles → Create role → AWS service → (Lambda / EC2 / Elastic Container Service Task) →
 pular policies gerenciadas → nomear → na role, *Add permissions → Create inline policy → JSON*.
 

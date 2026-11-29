@@ -5,9 +5,11 @@ O worker (ECS) não conhece a API: ele só faz UPDATE do status no RDS. Um trigg
 o aviso pelos WebSockets abertos:
 
 - photo.published → para todos (atualiza o mural e serve de notificação de publicação ao fotógrafo);
-- photo.error     → só para o dono da foto.
+- photo.error     → só para o dono da foto;
+- photo.deleted   → para todos (o fotógrafo apagou a foto: tirar do mural).
 
 Mensagem enviada: {"type": "photo.published" | "photo.error", "data": {"photoId", "ownerId", "status"}}
+              ou  {"type": "photo.deleted", "data": {"photoId", "ownerId"}}
 """
 import asyncio
 import json
@@ -55,6 +57,8 @@ async def ws_endpoint(ws: WebSocket, token: str | None = None):
 def build_message(payload: dict) -> tuple[dict, uuid.UUID | None] | None:
     """Converte o aviso do banco na mensagem do WebSocket. Devolve (mensagem, destinatário ou None=todos)."""
     owner_id = uuid.UUID(payload["ownerId"])
+    if payload.get("deleted"):
+        return {"type": "photo.deleted", "data": {"photoId": payload["id"], "ownerId": payload["ownerId"]}}, None
     data = {"photoId": payload["id"], "ownerId": payload["ownerId"], "status": payload["status"]}
     if payload["status"] == "PUBLICAVEL":
         return {"type": "photo.published", "data": data}, None

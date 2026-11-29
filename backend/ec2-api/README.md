@@ -21,7 +21,7 @@ app/
   export_openapi.py  gera openapi.json
   routers/
     auth.py          /auth/register, /auth/login, /auth/me
-    photos.py        /photos (publicar, mural, detalhe)
+    photos.py        /photos (publicar, mural, detalhe, apagar)
     comments.py      /photos/{id}/comments
     events.py        /events/mine (pastas do fotógrafo)
     realtime.py      /ws + LISTEN photo_status
@@ -52,8 +52,9 @@ pip install -r requirements-dev.txt
 pytest -v
 ```
 
-Os testes cobrem auth, a regra da marca d'água, busca, eventos, comentários, o fluxo de tempo real de ponta a
-ponta (UPDATE → trigger → LISTEN → WebSocket) e verificam se o `openapi.json` está atualizado.
+Os testes cobrem auth, a regra da marca d'água, limites de upload, busca, eventos, comentários, exclusão (inclusive
+falha do S3 sem apagar nada pela metade), o fluxo de tempo real de ponta a ponta (UPDATE/DELETE → trigger → LISTEN →
+WebSocket) e verificam se o `openapi.json` está atualizado. O S3 nunca é chamado de verdade.
 
 ## Deploy na EC2
 

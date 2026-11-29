@@ -13,6 +13,7 @@ UPLOAD_EXPIRES = 300  # 5 min para o navegador concluir o PUT
 VIEW_EXPIRES = 900  # 15 min para exibir a imagem
 
 ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png"}  # mesma lista da Lambda (segunda barreira)
+MAX_FILE_BYTES = 10 * 1024 * 1024  # mesmo limite da Lambda
 
 _s3 = boto3.client("s3", region_name=settings.aws_region, config=Config(signature_version="s3v4"))
 
@@ -27,6 +28,24 @@ def upload_url(key: str, content_type: str) -> str:
         Params={"Bucket": settings.s3_bucket, "Key": key, "ContentType": content_type},
         ExpiresIn=UPLOAD_EXPIRES,
     )
+
+
+def delete_photo_files(photo: Photo) -> None:
+    """Apaga o original e a versão com marca d'água. Levanta StorageError se o S3 recusar algum.
+
+    delete_objects não levanta exceção para AccessDenied por chave: os erros vêm em "Errors".
+    Chave inexistente não é erro (a foto pode nunca ter sido enviada ou processada).
+    """
+    keys = [k for k in (photo.original_key, photo.watermarked_key) if k]
+    response = _s3.delete_objects(
+        Bucket=settings.s3_bucket, Delete={"Objects": [{"Key": k} for k in keys], "Quiet": True}
+    )
+    if response.get("Errors"):
+        raise StorageError(f"S3 recusou apagar: {response['Errors']}")
+
+
+class StorageError(Exception):
+    pass
 
 
 def _view_url(key: str) -> str:

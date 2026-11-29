@@ -15,6 +15,15 @@
         "arn:aws:s3:::BUCKET/originals/*",
         "arn:aws:s3:::BUCKET/watermarked/*"
       ]
+    },
+    {
+      "Sid": "ApagarFotoDoFotografo",
+      "Effect": "Allow",
+      "Action": "s3:DeleteObject",
+      "Resource": [
+        "arn:aws:s3:::BUCKET/originals/*",
+        "arn:aws:s3:::BUCKET/watermarked/*"
+      ]
     }
   ]
 }

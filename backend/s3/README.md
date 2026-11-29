@@ -2,10 +2,10 @@
 
 Bucket privado com dois prefixos:
 
-| Prefixo | Quem grava | Quem lê |
-| --- | --- | --- |
-| `originals/{photoId}.{ext}` | navegador do fotógrafo (URL pré-assinada gerada pela API) | worker (ECS) e API |
-| `watermarked/{photoId}.jpg` | worker (ECS) | API |
+| Prefixo | Quem grava | Quem lê | Quem apaga |
+| --- | --- | --- | --- |
+| `originals/{photoId}.{ext}` | navegador do fotógrafo (URL pré-assinada gerada pela API) | worker (ECS) e API | API, quando o dono apaga a foto |
+| `watermarked/{photoId}.jpg` | worker (ECS) | API | API, quando o dono apaga a foto |
 
 O `photoId` é o id da foto no RDS: Lambda e worker encontram o registro só pela chave.
 

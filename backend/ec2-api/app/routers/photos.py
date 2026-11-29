@@ -1,17 +1,19 @@
 """Fotos: publicação (URL de upload), mural e detalhe."""
+import logging
 import uuid
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 from sqlalchemy import false, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app import storage
-from app.errors import NotFound, ValidationFailed
+from app.errors import Forbidden, NotFound, StorageUnavailable, ValidationFailed
 from app.models import Event, Photo, PhotoStatus, User
 from app.presenters import photo_out
 from app.schemas import CreatePhotosRequest, CreatePhotosResponse, ErrorResponse, EventOut, PhotoOut, PhotoUpload
-from app.security import DbSession, OptionalUser, Photographer
+from app.security import CurrentUser, DbSession, OptionalUser, Photographer
 
+log = logging.getLogger("tracemark.photos")
 router = APIRouter(prefix="/photos", tags=["photos"])
 
 
@@ -51,6 +53,9 @@ def create_photos(body: CreatePhotosRequest, owner: Photographer, session: DbSes
     O navegador envia cada arquivo direto ao S3 (PUT em `uploadUrl`); a partir daí o pipeline é assíncrono:
     S3 → Lambda → SQS → worker ECS, que muda o status para PUBLICAVEL ou ERRO.
     """
+    too_big = [f.filename for f in body.files if f.size > storage.MAX_FILE_BYTES]
+    if too_big:
+        raise ValidationFailed(f"Arquivos acima de 10 MB: {', '.join(too_big)}.")
     parsed = [(_split_filename(f.filename), f.content_type) for f in body.files]
     event = _find_or_create_event(session, owner, body)
 
@@ -127,3 +132,33 @@ def get_visible_photo(session: DbSession, photo_id: uuid.UUID, viewer: User | No
 @router.get("/{photo_id}", responses={404: {"model": ErrorResponse}})
 def get_photo(photo_id: uuid.UUID, session: DbSession, viewer: OptionalUser) -> PhotoOut:
     return photo_out(get_visible_photo(session, photo_id, viewer), viewer)
+
+
+@router.delete(
+    "/{photo_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    responses={
+        401: {"model": ErrorResponse}, 403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse}, 502: {"model": ErrorResponse},
+    },
+)
+def delete_photo(photo_id: uuid.UUID, session: DbSession, user: CurrentUser) -> Response:
+    """Apaga uma foto do próprio fotógrafo: registro no RDS, comentários e os dois arquivos no S3.
+
+    O registro é apagado primeiro, sem commit; só depois de o S3 confirmar os arquivos o commit é feito.
+    Se o S3 falhar, o banco volta atrás e nada fica pela metade.
+    """
+    photo = get_visible_photo(session, photo_id, user)
+    if photo.owner_id != user.id:
+        raise Forbidden("Você só pode apagar as suas próprias fotos.")
+    session.delete(photo)
+    session.flush()
+    try:
+        storage.delete_photo_files(photo)
+    except Exception as err:
+        session.rollback()
+        log.warning("falha ao apagar arquivos da foto %s: %s", photo_id, err)
+        raise StorageUnavailable("Não foi possível apagar a foto agora. Tente novamente.")
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

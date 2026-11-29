@@ -35,6 +35,10 @@ class Duplicate(ApiError):
     status_code, code = 409, ErrorCode.DUPLICATE
 
 
+class StorageUnavailable(ApiError):
+    status_code, code = 502, ErrorCode.UNKNOWN
+
+
 def _body(code: ErrorCode, message: str) -> dict:
     return {"code": code.value, "message": message}
 

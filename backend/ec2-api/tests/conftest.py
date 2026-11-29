@@ -81,7 +81,7 @@ class Api:
             "city": "Fortaleza",
             "date": "2026-11-15",
             "price": 19.9,
-            "files": [{"filename": f, "contentType": "image/jpeg"} for f in files],
+            "files": [{"filename": f, "contentType": "image/jpeg", "size": 2_000_000} for f in files],
             **extra,
         }
         res = self.client.post("/photos", json=payload, headers=photographer["headers"])

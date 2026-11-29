@@ -110,6 +110,7 @@ class PhotoOut(Schema):
 class UploadFile(Schema):
     filename: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
     content_type: Literal["image/jpeg", "image/png"]
+    size: int = Field(gt=0, description="Tamanho do arquivo em bytes (máximo 10 MB).")
 
 
 class CreatePhotosRequest(Schema):
