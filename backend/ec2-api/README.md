@@ -102,4 +102,5 @@ Não coloque chaves da AWS no `.env` da EC2: o boto3 usa a instance role automat
 | `/health` dá erro de conexão | `tracemark-rds-sg` sem origem `tracemark-api-sg`, ou faltou `?sslmode=require` |
 | 403 `SignatureDoesNotMatch` no PUT do navegador | `Content-Type` do PUT diferente do devolvido pela API |
 | Erro de CORS no PUT | origem do front ausente no CORS do bucket ([`../s3/cors.json`](../s3/cors.json)) |
+| `compose build requires buildx 0.17.0 or later` | instância criada com o user data antigo: instale o buildx atual (comandos no `user-data.sh`) |
 | IP mudou | parar/ligar a EC2 troca o IP público: atualize `CORS_ORIGINS`, o CORS do bucket e o front |
