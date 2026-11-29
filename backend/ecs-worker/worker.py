@@ -2,6 +2,7 @@ import io
 import json
 import os
 import signal
+import uuid
 from pathlib import Path
 import boto3
 import psycopg2
@@ -79,9 +80,24 @@ def processar(mensagem):
         print("mensagem inválida, fica na fila até ir para a DLQ:", mensagem["Body"], flush=True)
         return
 
+    # o id da foto no RDS é um UUID; outro nome (ex.: arquivo enviado na mão pelo console)
+    # não corresponde a nenhuma foto e nunca vai dar certo: tira da fila
+    try:
+        uuid.UUID(photo_id)
+    except (ValueError, TypeError, AttributeError):
+        print("photo_id não é um UUID, nenhuma foto para atualizar:", photo_id, flush=True)
+        sqs.delete_message(QueueUrl=QUEUE_URL, ReceiptHandle=mensagem["ReceiptHandle"])
+        return
+
     destino = f"watermarked/{photo_id}.jpg"
     apagar = True
     try:
+        if corpo.get("reject_reason"):
+            # a Lambda já recusou o arquivo (formato ou tamanho): só registra o motivo
+            print("ERRO", photo_id, corpo["reject_reason"], flush=True)
+            atualizar_status(photo_id, "ERRO", erro=corpo["reject_reason"])
+            sqs.delete_message(QueueUrl=QUEUE_URL, ReceiptHandle=mensagem["ReceiptHandle"])
+            return
         original = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
         resultado = aplicar_marca_dagua(original)
         s3.put_object(Bucket=bucket, Key=destino, Body=resultado, ContentType="image/jpeg")
@@ -109,12 +125,17 @@ def parar(*_):
     global rodando  # o ECS manda SIGTERM ao parar a tarefa: termina a foto atual e sai
     rodando = False
 
-signal.signal(signal.SIGTERM, parar)
-signal.signal(signal.SIGINT, parar)
 
-print("ouvindo a fila", QUEUE_URL, flush=True)
-while rodando:
-    # long polling: espera até 20 s por mensagens em vez de ficar perguntando toda hora
-    resposta = sqs.receive_message(QueueUrl=QUEUE_URL, MaxNumberOfMessages=5, WaitTimeSeconds=20)
-    for mensagem in resposta.get("Messages", []):
-        processar(mensagem)
+def main():
+    signal.signal(signal.SIGTERM, parar)
+    signal.signal(signal.SIGINT, parar)
+    print("ouvindo a fila", QUEUE_URL, flush=True)
+    while rodando:
+        # long polling: espera até 20 s por mensagens em vez de ficar perguntando toda hora
+        resposta = sqs.receive_message(QueueUrl=QUEUE_URL, MaxNumberOfMessages=5, WaitTimeSeconds=20)
+        for mensagem in resposta.get("Messages", []):
+            processar(mensagem)
+
+
+if __name__ == "__main__":
+    main()
