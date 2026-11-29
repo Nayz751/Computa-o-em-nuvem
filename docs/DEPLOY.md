@@ -382,10 +382,25 @@ fotógrafo e outra anônima com um corredor. Envie uma foto pelo fotógrafo: em 
 d'água no mural do corredor, sem recarregar, e o sino do fotógrafo avisa a publicação. Na página da foto, o fotógrafo vê
 o original e o corredor vê a versão com marca.
 
-Depois que tudo funcionar, apaguem a Lambda antiga (confirme antes que ela não é usada):
+### Limpar a tentativa anterior
+
+Só depois do teste de ponta a ponta passar. O inventário de 29/11 encontrou estes recursos antigos, que não fazem
+parte da arquitetura final:
 
 ```bash
+# 1) confira se o bucket antigo tem algo que a equipe queira guardar
+aws s3 ls s3://541778-26 --recursive --summarize | tail -3
+
+# 2) apague (irreversível)
 aws lambda delete-function --function-name process-photo-upload
+aws sqs delete-queue --queue-url https://sqs.us-east-2.amazonaws.com/$CONTA/photo-processing-queue
+aws sqs delete-queue --queue-url https://sqs.us-east-2.amazonaws.com/$CONTA/photo-processing-dlq
+aws s3 rb s3://541778-26 --force          # --force apaga também os arquivos dentro
+for p in $(aws iam list-attached-role-policies --role-name lambda-photo-upload-role --query 'AttachedPolicies[].PolicyArn' --output text); do
+  aws iam detach-role-policy --role-name lambda-photo-upload-role --policy-arn $p; done
+for p in $(aws iam list-role-policies --role-name lambda-photo-upload-role --query 'PolicyNames' --output text); do
+  aws iam delete-role-policy --role-name lambda-photo-upload-role --policy-name $p; done
+aws iam delete-role --role-name lambda-photo-upload-role
 ```
 
 ## 12. Desligar no fim do dia
