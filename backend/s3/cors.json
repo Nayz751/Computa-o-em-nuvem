@@ -1,0 +1,8 @@
+[
+  {
+    "AllowedOrigins": ["http://localhost:5173", "http://IP_OU_DNS_DA_API"],
+    "AllowedMethods": ["PUT", "GET"],
+    "AllowedHeaders": ["*"],
+    "MaxAgeSeconds": 3000
+  }
+]

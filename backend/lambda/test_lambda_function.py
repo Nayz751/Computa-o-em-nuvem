@@ -10,7 +10,7 @@ os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-2")
 
 import lambda_function
 
-URL_FILA = "https://sqs.us-east-2.amazonaws.com/123456789012/photo-processing-queue"
+URL_FILA = "https://sqs.us-east-2.amazonaws.com/123456789012/tracemark-watermark"
 BUCKET = "bucket-teste"
 MB = 1024 * 1024
 

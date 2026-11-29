@@ -2,3 +2,10 @@ node_modules
 dist
 __pycache__/
 .venv/
+.pytest_cache/
+
+# segredos e artefatos
+.env
+*.pem
+*.zip
+.DS_Store

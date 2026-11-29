@@ -16,7 +16,7 @@ ela valida a extensão do arquivo e envia uma mensagem para a fila SQS
 JPG, JPEG, PNG
 
 ## fila SQS
-nome: photo-processing-queue
+nome: tracemark-watermark
 
 ## estrutura da mensagem
  photo_id
