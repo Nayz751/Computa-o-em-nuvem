@@ -41,14 +41,14 @@ docs/                  manual dos serviços AWS e enunciado do projeto
 
 ## Executar localmente
 
-**Frontend** (Node.js 18+ e pnpm) — detalhes em [`frontend/README.md`](frontend/README.md):
+**Frontend** (Node.js 18+) — detalhes em [`frontend/README.md`](frontend/README.md):
 
 ```bash
 cd frontend
 cp .env.example .env.local      # VITE_API_URL: endereço da API
-pnpm install
-pnpm dev        # http://localhost:5173
-pnpm build      # typecheck + build de produção
+npm install
+npm run dev     # http://localhost:5173
+npm run build   # typecheck + build de produção
 ```
 
 **API** (Docker) — detalhes e testes em [`backend/ec2-api`](backend/ec2-api); contrato com o front em

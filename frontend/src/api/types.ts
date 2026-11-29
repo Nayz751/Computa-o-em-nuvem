@@ -2,7 +2,7 @@
  * Tipos do contrato com a API (backend/ec2-api/CONTRACT.md).
  *
  * Gerados de backend/ec2-api/openapi.json em ./schema.d.ts — NÃO declare à mão um formato que a API devolve.
- * Depois de mudar a API: `pnpm api:types`.
+ * Depois de mudar a API: `npm run api:types`.
  */
 import type { components } from './schema';
 

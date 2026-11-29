@@ -5,15 +5,15 @@ React + TypeScript + Vite. Consome a API principal (EC2) seguindo o contrato em
 
 ## Rodar
 
-Requer Node.js 18+ e [pnpm](https://pnpm.io). A API precisa estar no ar (local: `docker compose --profile local up`
+Requer Node.js 18+ (o npm já vem junto). A API precisa estar no ar (local: `docker compose --profile local up`
 em `backend/ec2-api`).
 
 ```bash
 cd frontend
 cp .env.example .env.local   # VITE_API_URL=http://localhost:8000 (ou o endereço da EC2)
-pnpm install
-pnpm dev                     # http://localhost:5173
-pnpm build                   # typecheck + build de produção em dist/
+npm install
+npm run dev                  # http://localhost:5173
+npm run build                # typecheck + build de produção em dist/
 ```
 
 ## Organização
@@ -21,7 +21,7 @@ pnpm build                   # typecheck + build de produção em dist/
 ```text
 src/
   api/
-    schema.d.ts     tipos GERADOS do openapi.json da API (não editar: `pnpm api:types`)
+    schema.d.ts     tipos GERADOS do openapi.json da API (não editar: `npm run api:types`)
     types.ts        nomes curtos para os tipos do contrato + mensagens do WebSocket
     client.ts       fetch com token JWT e erros {code, message}
     index.ts        uma função por rota + upload direto para o S3
@@ -47,4 +47,4 @@ src/
 | Pastas (`/admin/fotos`) | `GET /events/mine` com contagem por status; detalhe com `GET /photos?mine=true&eventId=` |
 | Perfil (`/perfil`) | `PATCH /users/me` (nome e bio) |
 
-Quando a API mudar: `pnpm api:types` regenera `src/api/schema.d.ts` e o `pnpm build` aponta o que quebrou.
+Quando a API mudar: `npm run api:types` regenera `src/api/schema.d.ts` e o `npm run build` aponta o que quebrou.
