@@ -1,6 +1,6 @@
 # Amazon RDS — PostgreSQL
 
-Guarda usuários, fotos (preço, dono, status) e comentários. O status da foto é o placar do pipeline:
+Guarda usuários, eventos (corridas), fotos (preço, dono, evento, status) e comentários. O status da foto é o placar do pipeline:
 `PENDENTE` → `PUBLICAVEL` ou `ERRO`.
 
 **Criar:** RDS → Create database → Standard create → PostgreSQL · template Free tier · **Single-AZ** ·

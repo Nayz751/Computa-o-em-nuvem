@@ -15,9 +15,22 @@ CREATE TABLE users (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Evento (corrida) em que as fotos foram tiradas; agrupa as fotos do fotógrafo
+CREATE TABLE events (
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name       TEXT NOT NULL,
+  city       TEXT NOT NULL,
+  date       DATE NOT NULL,
+  created_by UUID NOT NULL REFERENCES users(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- o mesmo fotógrafo não cria dois eventos com o mesmo nome na mesma data
+CREATE UNIQUE INDEX events_owner_name_date_uq ON events (created_by, lower(name), date);
+
 CREATE TABLE photos (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id        UUID NOT NULL REFERENCES users(id),
+  event_id        UUID NOT NULL REFERENCES events(id),
   title           TEXT,
   price           NUMERIC(10,2) NOT NULL,
   original_key    TEXT NOT NULL,
@@ -27,6 +40,7 @@ CREATE TABLE photos (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX photos_status_created_idx ON photos (status, created_at DESC);
+CREATE INDEX photos_event_idx ON photos (event_id);
 
 CREATE TABLE comments (
   id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -53,4 +67,4 @@ EXECUTE FUNCTION notify_photo_status();
 -- Usuário da aplicação (API e worker), sem privilégios de administrador.
 -- Troque a senha antes de rodar e não a versione.
 -- CREATE USER tracemark_app WITH PASSWORD 'TROQUE_ESTA_SENHA';
--- GRANT SELECT, INSERT, UPDATE, DELETE ON users, photos, comments TO tracemark_app;
+-- GRANT SELECT, INSERT, UPDATE, DELETE ON users, events, photos, comments TO tracemark_app;

@@ -50,6 +50,15 @@ pnpm dev        # http://localhost:5173
 pnpm build      # typecheck + build de produção
 ```
 
+**API** (Docker) — detalhes e testes em [`backend/ec2-api`](backend/ec2-api); contrato com o front em
+[`backend/ec2-api/CONTRACT.md`](backend/ec2-api/CONTRACT.md):
+
+```bash
+cd backend/ec2-api
+cp .env.example .env            # gere o JWT_SECRET
+docker compose --profile local up --build   # API + Postgres local → http://localhost:8000/docs
+```
+
 **Testes da Lambda** (Python 3.12):
 
 ```bash
