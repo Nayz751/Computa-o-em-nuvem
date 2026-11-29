@@ -26,4 +26,7 @@ pular policies gerenciadas → nomear → na role, *Add permissions → Create i
 **RDS:** nenhuma role acessa o banco. O acesso é controlado pela rede (Security Group `tracemark-rds-sg`, ver [`../vpc`](../vpc))
 e por usuário/senha do Postgres (usuário `tracemark_app`, ver [`../rds/schema.sql`](../rds/schema.sql)).
 
+**Verificar na conta:** `bash scripts/verificar-iam.sh` (somente leitura) compara as roles criadas com este
+diretório e simula o que cada uma pode e não pode fazer.
+
 **Proibido:** `"Action": "s3:*"`, `"Resource": "*"`, `AmazonS3FullAccess`, `AmazonSQSFullAccess`.

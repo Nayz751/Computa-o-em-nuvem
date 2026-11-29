@@ -174,6 +174,10 @@ aws iam get-instance-profile --instance-profile-name ecsInstanceRole >/dev/null 
   aws iam add-role-to-instance-profile --instance-profile-name ecsInstanceRole --role-name ecsInstanceRole; }
 ```
 
+**Verificar:** `bash scripts/verificar-iam.sh` confere trust policies, policies gerenciadas, se as inline são idênticas
+às de `backend/iam/` e simula o menor privilégio (o que cada role pode e não pode fazer). Serve também para a
+apresentação.
+
 ## 7. Lambda + gatilho do S3
 
 ```bash
