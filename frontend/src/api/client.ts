@@ -1,7 +1,11 @@
 /** Cliente HTTP da API: base URL, token JWT e erros no formato {code, message} do contrato. */
 import type { ErrorCode } from './types';
 
-export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+/**
+ * Endereço da API. Pode ser absoluto (dev: http://localhost:8000) ou relativo à página
+ * (produção: /api — o nginx da EC2 repassa para a API, então front e API ficam na mesma origem).
+ */
+export const API_URL = new URL(import.meta.env.VITE_API_URL ?? 'http://localhost:8000', window.location.origin).href.replace(/\/$/, '');
 
 /** NETWORK: a API não respondeu (fora do ar, sem internet, CORS). */
 export type ClientErrorCode = ErrorCode | 'NETWORK';

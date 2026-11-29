@@ -1,6 +1,7 @@
 # Desenvolvimento local: API + PostgreSQL (simula o RDS).
 #   cp .env.example .env && docker compose --profile local up --build
-# Na EC2, suba só a API (o banco é o RDS):  docker compose up -d --build api
+# Na EC2 (o banco é o RDS): API + front (nginx na porta 80)
+#   docker compose --profile web up -d --build
 services:
   db:
     image: postgres:16-alpine
@@ -27,6 +28,15 @@ services:
         required: false  # na EC2 o serviço db não sobe (perfil local)
     ports:
       - "8000:8000"
+    restart: unless-stopped
+
+  web:
+    build: ../../frontend
+    profiles: ["web"]
+    ports:
+      - "${WEB_PORT:-80}:80"
+    depends_on:
+      - api
     restart: unless-stopped
 
 volumes:

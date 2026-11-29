@@ -8,7 +8,7 @@ Nas sub-redes públicas, ativar *Auto-assign public IPv4*.
 
 | Security Group | Inbound | Usado em |
 | --- | --- | --- |
-| `tracemark-api-sg` | porta da API (8000 ou 80) de `0.0.0.0/0`; 22 só do seu IP | EC2 da API |
+| `tracemark-api-sg` | 80 (site) e 8000 (API) de `0.0.0.0/0`; 22 só do seu IP | EC2 da API + front |
 | `tracemark-worker-sg` | nenhuma | EC2 do cluster ECS |
 | `tracemark-rds-sg` | 5432 com origem **`tracemark-api-sg`** e **`tracemark-worker-sg`** (referência a SG, não IP) | RDS |
 

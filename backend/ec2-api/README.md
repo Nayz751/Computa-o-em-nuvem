@@ -85,11 +85,11 @@ Pré-requisitos: VPC, `tracemark-api-sg`, RDS com o schema aplicado, bucket S3 e
    ssh -i chave.pem ec2-user@IP_DA_API
    git clone <repositório> && cd <repositório>/backend/ec2-api
    cp .env.example .env && nano .env   # DATABASE_URL do RDS com ?sslmode=require, S3_BUCKET, JWT_SECRET, CORS_ORIGINS
-   docker compose up -d --build api    # sem --profile local: o banco é o RDS
+   docker compose --profile web up -d --build   # API + front (nginx na porta 80); o banco é o RDS
    curl localhost:8000/health
    ```
 
-5. **Atualizar:** `git pull && docker compose up -d --build api`. Logs: `docker compose logs -f api`.
+5. **Atualizar:** `git pull && docker compose --profile web up -d --build`. Logs: `docker compose logs -f api web`.
 
 Não coloque chaves da AWS no `.env` da EC2: o boto3 usa a instance role automaticamente.
 

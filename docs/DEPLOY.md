@@ -16,7 +16,7 @@ Tempo estimado: ~1h30, incluindo ~15 min esperando o RDS ficar pronto.
 | 5 | Filas SQS | CloudShell |
 | 6 | Roles IAM | CloudShell |
 | 7 | Lambda + gatilho do S3 | CloudShell |
-| 8 | EC2 da API | CloudShell + SSH |
+| 8 | EC2 da API + front | CloudShell + SSH |
 | 9 | CORS do bucket | CloudShell |
 | 10 | Worker no ECS | CloudShell |
 | 11 | Teste de ponta a ponta | CloudShell |
@@ -90,6 +90,8 @@ SG_WORKER=$(aws ec2 create-security-group --vpc-id $VPC --group-name tracemark-w
 SG_RDS=$(aws ec2 create-security-group --vpc-id $VPC --group-name tracemark-rds-sg \
   --description "RDS TraceMark" --query GroupId --output text)
 
+# 80: site (front + /api pelo nginx) · 8000: API direta (documentação em /docs)
+aws ec2 authorize-security-group-ingress --group-id $SG_API --protocol tcp --port 80 --cidr 0.0.0.0/0
 aws ec2 authorize-security-group-ingress --group-id $SG_API --protocol tcp --port 8000 --cidr 0.0.0.0/0
 # SSH só do computador de quem vai acessar (descubra o IP em https://checkip.amazonaws.com no SEU navegador;
 # o IP do CloudShell é outro). Repita para cada integrante que precisar.
@@ -213,7 +215,10 @@ aws s3 rm s3://$BUCKET/originals/teste.txt
 
 A mensagem fica na fila até o worker subir (passo 10). Como `teste` não é UUID, ele a descarta.
 
-## 8. EC2 da API
+## 8. EC2 da API + front
+
+Na mesma instância rodam dois containers: a **API** (porta 8000) e o **front** num nginx (porta 80), que também
+repassa `/api` para a API. O navegador acessa tudo em `http://API_IP/`, na mesma origem, sem CORS entre front e API.
 
 **No CloudShell:**
 
@@ -269,27 +274,35 @@ DATABASE_URL=postgresql+psycopg://tracemark_app:$APP_SENHA@$DB_ENDPOINT:5432/tra
 JWT_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
 CORS_ORIGINS=http://localhost:5173
 EOF
-docker compose up -d --build api               # se der "permission denied", saia e entre de novo no SSH
-curl localhost:8000/health                     # {"status":"ok"}
+docker compose --profile web up -d --build     # API + front; se der "permission denied", saia e entre de novo no SSH
+curl localhost:8000/health                     # {"status":"ok"}  (API direto)
+curl localhost/api/health                      # {"status":"ok"}  (pelo nginx do front)
 ```
 
-No navegador: `http://API_IP:8000/docs`. Se não abrir, confira a porta 8000 no `tracemark-api-sg`.
+O primeiro build leva alguns minutos (instala as dependências do front). No navegador:
+
+- `http://API_IP/` → o site
+- `http://API_IP:8000/docs` → documentação da API
+
+Se não abrir, confira as portas 80 e 8000 no `tracemark-api-sg`.
 
 ## 9. CORS do bucket
 
-O navegador faz o PUT direto no S3, então o bucket precisa aceitar a origem do front. No CloudShell:
+O navegador faz o PUT direto no S3, então o bucket precisa aceitar a origem do front, que é `http://API_IP`
+(o site servido pela EC2). `localhost:5173` fica para quem roda o front no próprio computador. No CloudShell:
 
 ```bash
 cat > /tmp/cors.json <<EOF
 {"CORSRules": [{
-  "AllowedOrigins": ["http://localhost:5173", "http://$API_IP:8000"],
+  "AllowedOrigins": ["http://localhost:5173", "http://$API_IP"],
   "AllowedMethods": ["PUT", "GET"], "AllowedHeaders": ["*"], "MaxAgeSeconds": 3000
 }]}
 EOF
 aws s3api put-bucket-cors --bucket $BUCKET --cors-configuration file:///tmp/cors.json
 ```
 
-O IP público muda quando a EC2 é parada e ligada de novo: repita este passo e atualize `CORS_ORIGINS` quando isso acontecer.
+O IP público muda quando a EC2 é parada e ligada de novo: repita este passo quando isso acontecer. O front não
+precisa ser recompilado, porque usa `/api` relativo.
 
 ## 10. Worker no ECS
 
@@ -364,6 +377,11 @@ aws s3 ls s3://$BUCKET/watermarked/
 Se ficar `PENDENTE`, siga o caminho: logs da Lambda → mensagens na fila → logs do worker
 (`aws logs tail /ecs/tracemark-worker --since 10m`).
 
+**Pelo navegador** (o teste que vale para a apresentação): abra `http://API_IP/` em duas janelas, uma com um
+fotógrafo e outra anônima com um corredor. Envie uma foto pelo fotógrafo: em alguns segundos ela aparece com marca
+d'água no mural do corredor, sem recarregar, e o sino do fotógrafo avisa a publicação. Na página da foto, o fotógrafo vê
+o original e o corredor vê a versão com marca.
+
 Depois que tudo funcionar, apaguem a Lambda antiga (confirme antes que ela não é usada):
 
 ```bash
@@ -382,4 +400,4 @@ aws rds stop-db-instance --db-instance-identifier tracemark-db
 ```
 
 Para religar: `aws ec2 start-instances --instance-ids ...` e `aws rds start-db-instance --db-instance-identifier tracemark-db`.
-O IP da API muda (refaça o passo 9). O RDS parado volta a ligar sozinho depois de 7 dias.
+O IP da API muda (refaça o passo 9). Os containers sobem sozinhos com a instância (`restart: unless-stopped`). O RDS parado volta a ligar sozinho depois de 7 dias.
