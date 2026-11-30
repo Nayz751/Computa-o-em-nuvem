@@ -264,6 +264,7 @@ DB_ENDPOINT=COLE_O_ENDPOINT_DO_RDS
 
 # schema + usuário da aplicação (o psql pede a SENHA MASTER do passo 3)
 psql "host=$DB_ENDPOINT user=postgres dbname=tracemark sslmode=require" -f backend/rds/schema.sql
+# senha só com letras e números: caracteres como # @ / : precisariam ser codificados nas URLs de conexão
 APP_SENHA=$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 24); echo "SENHA tracemark_app: $APP_SENHA"  # guarde!
 psql "host=$DB_ENDPOINT user=postgres dbname=tracemark sslmode=require" -c \
   "CREATE USER tracemark_app WITH PASSWORD '$APP_SENHA';
@@ -324,11 +325,22 @@ docker push $REG/tracemark-worker:latest
 aws logs create-log-group --log-group-name /ecs/tracemark-worker
 aws logs put-retention-policy --log-group-name /ecs/tracemark-worker --retention-in-days 7
 
-# task definition: preenche conta e banco num arquivo temporário (contém senha: não vai para o git)
+# task definition: preenche conta e banco num arquivo temporário (contém senha: não vai para o git).
+# Em Python e não com sed: aceita qualquer caractere na senha e a codifica para a URL (# @ / : quebrariam a conexão).
 read -s -p "Senha do tracemark_app: " APP_SENHA; echo
-sed -e "s/SUA_CONTA/$CONTA/g" \
-    -e "s#postgres://USUARIO:SENHA@ENDPOINT_DO_RDS:5432/tracemark#postgres://tracemark_app:$APP_SENHA@$DB_ENDPOINT:5432/tracemark#" \
-    backend/ecs-worker/task-definition.json > /tmp/task.json
+export APP_SENHA CONTA DB_ENDPOINT
+python3 - <<'EOF'
+import json, os, urllib.parse
+texto = open('backend/ecs-worker/task-definition.json').read().replace('SUA_CONTA', os.environ['CONTA'])
+task = json.loads(texto)
+senha = urllib.parse.quote(os.environ['APP_SENHA'], safe='')
+for var in task['containerDefinitions'][0]['environment']:
+    if var['name'] == 'DATABASE_URL':
+        var['value'] = f"postgres://tracemark_app:{senha}@{os.environ['DB_ENDPOINT']}:5432/tracemark"
+json.dump(task, open('/tmp/task.json', 'w'), indent=2)
+EOF
+grep -o 'https://sqs[^"]*' /tmp/task.json                           # conferência: .../tracemark-watermark
+grep -c 'SUA_CONTA\|USUARIO:SENHA\|ENDPOINT_DO_RDS' /tmp/task.json   # conferência: 0
 aws ecs register-task-definition --cli-input-json file:///tmp/task.json --query 'taskDefinition.revision'
 rm /tmp/task.json
 
@@ -348,6 +360,8 @@ aws ecs describe-clusters --clusters tracemark-cluster --query 'clusters[0].regi
 # service: o ECS mantém 1 container rodando sempre (sobe outro se cair)
 aws ecs create-service --cluster tracemark-cluster --service-name tracemark-worker \
   --task-definition tracemark-worker --desired-count 1 --launch-type EC2 --query 'service.status'
+# se o service já existir (tentativa anterior), aponte-o para a revisão nova:
+# aws ecs update-service --cluster tracemark-cluster --service tracemark-worker --task-definition tracemark-worker --force-new-deployment
 
 aws logs tail /ecs/tracemark-worker --follow   # "ouvindo a fila ..." e o descarte da mensagem "teste"
 ```
