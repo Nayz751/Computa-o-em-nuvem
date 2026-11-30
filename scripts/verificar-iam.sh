@@ -55,12 +55,29 @@ check_inline tracemark-api-role         tracemark-api-s3        tracemark-api-ro
 check_inline tracemark-worker-task-role tracemark-worker-sqs-s3 tracemark-worker-task-role
 
 printf '\n\033[1m3. Menor privilégio na prática (simulador da AWS)\033[0m\n'
+# simulate-custom-policy avalia SÓ as policies da role (lidas da conta agora).
+# Não usamos simulate-principal-policy porque ele também aplica as SCPs do plano gratuito, que sem o contexto
+# completo do pedido aparecem como explicitDeny até para ações que funcionam de verdade.
 FILA="arn:aws:sqs:$AWS_REGION:$CONTA:tracemark-watermark"
 ORIG="arn:aws:s3:::$BUCKET/originals/teste.jpg"
 MARCA="arn:aws:s3:::$BUCKET/watermarked/teste.jpg"
+compact() { python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin), separators=(",",":")))'; }
+policies_da_role() {  # imprime cada policy (inline e gerenciada) da role, uma por linha
+  local nome arn versao
+  for nome in $(aws iam list-role-policies --role-name "$1" --query 'PolicyNames' --output text); do
+    aws iam get-role-policy --role-name "$1" --policy-name "$nome" --query PolicyDocument --output json | compact
+  done
+  for arn in $(aws iam list-attached-role-policies --role-name "$1" --query 'AttachedPolicies[].PolicyArn' --output text); do
+    versao=$(aws iam get-policy --policy-arn "$arn" --query Policy.DefaultVersionId --output text)
+    aws iam get-policy-version --policy-arn "$arn" --version-id "$versao" --query PolicyVersion.Document --output json | compact
+  done
+}
+declare -A DOCS
+for role in tracemark-lambda-role tracemark-worker-task-role tracemark-api-role; do DOCS[$role]=$(policies_da_role "$role"); done
 espera() {  # esperado  role  ação  recurso  descrição
-  local r
-  r=$(aws iam simulate-principal-policy --policy-source-arn "arn:aws:iam::$CONTA:role/$2" \
+  local r docs=()
+  mapfile -t docs <<< "${DOCS[$2]}"
+  r=$(aws iam simulate-custom-policy --policy-input-list "${docs[@]}" \
         --action-names "$3" --resource-arns "$4" --query 'EvaluationResults[0].EvalDecision' --output text 2>&1)
   if [ "$1" = allowed ]; then [ "$r" = allowed ] && ok "pode    $5" || falha "deveria poder $5 (veio: $r)"
   else case "$r" in implicitDeny|explicitDeny) ok "NÃO pode $5" ;; allowed) falha "NÃO deveria poder $5" ;;
