@@ -1,0 +1,43 @@
+# Desenvolvimento local: API + PostgreSQL (simula o RDS).
+#   cp .env.example .env && docker compose --profile local up --build
+# Na EC2 (o banco é o RDS): API + front (nginx na porta 80)
+#   docker compose --profile web up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    profiles: ["local"]
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: tracemark
+    ports:
+      - "5433:5432"  # acesso do seu computador (psql/DBeaver) em localhost:5433
+    volumes:
+      - ../rds/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tracemark"]
+      interval: 2s
+      retries: 15
+
+  api:
+    build: .
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false  # na EC2 o serviço db não sobe (perfil local)
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  web:
+    build: ../../frontend
+    profiles: ["web"]
+    ports:
+      - "${WEB_PORT:-80}:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  pgdata:

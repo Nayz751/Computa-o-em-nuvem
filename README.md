@@ -1,118 +1,109 @@
 # TraceMark
 
-O TraceMark é uma interface web voltada à aproximação entre fotógrafos esportivos e corredores. Este repositório contém a implementação do frontend, com navegação, telas e dados de demonstração, e o worker de marca d'água que roda no Amazon ECS (`apps/worker`).
+Plataforma em que fotógrafos de corrida de rua publicam fotos e os corredores as visualizam num mural.
+O fotógrafo dono vê as fotos originais; os demais usuários veem a versão com marca d'água.
 
-## Funcionalidades disponíveis
+Projeto final da disciplina de Computação em Nuvem (UFC, 2026.2), construído sobre seis serviços AWS:
+EC2, S3, RDS, Lambda, SQS e ECS.
 
-- Visualização do mural de fotografias.
-- Pesquisa e consulta de fotografias e eventos.
-- Visualização dos detalhes de uma fotografia, incluindo fotógrafo, evento, valor e prévia com marca d’água.
-- Cadastro e login com seleção de perfil de corredor ou fotógrafo.
-- Visualização e edição das informações básicas do perfil.
-- Área do fotógrafo para enviar imagens e consultar as fotografias publicadas.
-- Organização das fotografias publicadas por evento.
-- Pré-visualização das imagens selecionadas, validação dos arquivos e mensagens de confirmação ou erro.
-- Aplicação demonstrativa de marca d’água no navegador.
-
-## Tecnologias
-
-- React
-- TypeScript
-- Vite
-- React Router DOM
-- CSS
-
-As dependências e versões utilizadas estão declaradas em `package.json`.
-
-## Organização do frontend
-
-A estrutura original do projeto foi mantida:
+## Fluxo
 
 ```text
-src/
-  assets/       arquivos estáticos
-  components/   componentes reutilizáveis da interface
-    common/     botões, campos, modais e feedback
-    layout/     cabeçalho, navegação e estruturas de página
-    photos/     componentes de exibição de fotografias
-    uploads/    seleção e pré-visualização de imagens
-    requests/   componentes relacionados ao fluxo de solicitações existente no código
-    dashboard/  componentes de indicadores existentes no código
-  context/      estado compartilhado e notificações
-  hooks/        hooks reutilizáveis
-  mocks/        dados de demonstração
-  models/       tipos e modelos da aplicação
-  pages/        páginas da interface
-  routes/       definição e proteção das rotas
-  services/     operações e regras utilizadas pelo frontend
-  styles/       tokens, estilos de componentes e páginas
-  utils/        funções auxiliares
+navegador ──PUT (URL pré-assinada)──▶ S3 originals/
+                                         │ S3 Event Notification
+                                         ▼
+                                      Lambda ──▶ SQS ──▶ ECS worker ──▶ S3 watermarked/
+                                                   │ (DLQ após 3 falhas)   │
+                                                                           ▼
+navegador ◀──WebSocket── EC2 API ◀──pg_notify── RDS (status PUBLICAVEL / ERRO)
 ```
 
-A separação por pastas organiza a interface, o estado da aplicação, os modelos e as operações utilizadas pelas páginas. Alguns módulos permanecem na estrutura original mesmo quando suas telas não fazem parte da navegação principal simplificada.
+Em uma frase: **o S3 avisa a Lambda, a Lambda avisa a fila, o ECS trabalha, o RDS registra e a EC2 mostra.**
 
-## Executar o projeto
+## Organização do repositório
 
-Requer Node.js 18 ou superior.
+O frontend fica separado do backend, e o backend é dividido em uma pasta por serviço AWS.
+Cada pasta tem um `README.md` explicando como o serviço é criado e configurado.
+
+```text
+frontend/              React + TypeScript + Vite — consome a API (tipos gerados do openapi.json)
+backend/
+  ec2-api/             Amazon EC2  — API principal (FastAPI): auth, fotos, comentários, WebSocket
+  lambda/              AWS Lambda  — valida o upload em originals/ e envia a mensagem para a fila
+  ecs-worker/          Amazon ECS  — container que aplica a marca d'água e atualiza o status no RDS
+  rds/                 Amazon RDS  — schema do PostgreSQL e trigger de tempo real
+  s3/                  Amazon S3   — convenção de chaves e CORS do bucket
+  sqs/                 Amazon SQS  — configuração da fila principal e da DLQ
+  iam/                 AWS IAM     — uma policy por role (menor privilégio)
+  vpc/                 Amazon VPC  — sub-redes e Security Groups
+docs/                  manual dos serviços AWS e enunciado do projeto
+```
+
+## Executar localmente
+
+**Frontend** (Node.js 18+) — detalhes em [`frontend/README.md`](frontend/README.md):
 
 ```bash
+cd frontend
+cp .env.example .env.local      # VITE_API_URL: endereço da API
 npm install
-npm run dev
+npm run dev     # http://localhost:5173
+npm run build   # typecheck + build de produção
 ```
 
-O Vite informa no terminal o endereço local para abrir a aplicação (normalmente `http://localhost:5173`).
-
-Comandos adicionais:
+**API** (Docker) — detalhes e testes em [`backend/ec2-api`](backend/ec2-api); contrato com o front em
+[`backend/ec2-api/CONTRACT.md`](backend/ec2-api/CONTRACT.md):
 
 ```bash
-npm run typecheck
-npm run build
+cd backend/ec2-api
+cp .env.example .env            # gere o JWT_SECRET
+docker compose --profile local up --build   # API + Postgres local → http://localhost:8000/docs
 ```
 
-## Worker de marca d’água (Amazon ECS)
+**Testes da Lambda** (Python 3.12):
 
-O worker fica em `apps/worker` e é independente do frontend. Ele é escrito em Python com a biblioteca Pillow e roda continuamente no Amazon ECS (EC2 Launch Type).
-
-```text
-apps/worker/
-  worker.py              código do worker
-  requirements.txt       Pillow, boto3 (S3 e SQS) e psycopg2 (PostgreSQL)
-  Dockerfile             imagem do container
-  fonts/                 fonte usada no texto da marca d’água
-  task-definition.json   Task Definition do ECS (valores de exemplo)
+```bash
+cd backend/lambda
+pip install boto3 pytest
+pytest -v
 ```
 
-### Funcionamento
+## Implantação
 
-A Lambda `process-photo-upload` envia para a fila SQS a mensagem `{"photo_id", "bucket", "key"}` sempre que uma foto chega em `originals/`. Para cada mensagem, o worker:
+A ordem de criação dos recursos e o passo a passo de cada serviço estão em
+[`docs/TraceMark — Manual dos serviços AWS.md`](docs/TraceMark%20—%20Manual%20dos%20serviços%20AWS.md):
+
+1. AWS Budgets (alerta de $0.01)
+2. VPC, sub-redes e Security Groups — [`backend/vpc`](backend/vpc)
+3. Bucket S3 — [`backend/s3`](backend/s3)
+4. RDS PostgreSQL — [`backend/rds`](backend/rds)
+5. Filas SQS — [`backend/sqs`](backend/sqs)
+6. Roles IAM — [`backend/iam`](backend/iam)
+7. Lambda com gatilho do S3 — [`backend/lambda`](backend/lambda)
+8. EC2 com a API — [`backend/ec2-api`](backend/ec2-api)
+9. ECR + ECS com o worker — [`backend/ecs-worker`](backend/ecs-worker)
+
+### Worker (Amazon ECS)
+
+Python + Pillow, rodando continuamente no ECS (EC2 launch type, network mode `bridge`). Para cada mensagem da fila:
 
 1. baixa a foto original do S3;
-2. aplica a marca d’água (texto repetido na diagonal) e reduz a imagem para até 1600 px;
-3. salva o resultado em `watermarked/<photo_id>.jpg`;
-4. atualiza a foto no RDS para `PUBLICAVEL` e apaga a mensagem da fila.
+2. aplica a marca d'água (texto repetido na diagonal) e reduz para até 1600 px;
+3. salva em `watermarked/<photo_id>.jpg`;
+4. atualiza a foto no RDS para `PUBLICAVEL` e apaga a mensagem.
 
-Em caso de falha, a foto é marcada como `ERRO` no RDS. Se o arquivo não for uma imagem, a mensagem é apagada, pois uma nova tentativa não resolveria. Nos demais casos a mensagem não é apagada: o SQS a entrega novamente e, após 3 tentativas, ela vai para a fila de mensagens mortas (DLQ).
+Em caso de falha, a foto é marcada como `ERRO`. Se o arquivo não for imagem, a mensagem é apagada (tentar de novo não
+resolveria); nos demais casos ela volta para a fila e, após 3 tentativas, vai para a DLQ.
 
-O worker usa três variáveis de ambiente, definidas na Task Definition: `AWS_REGION`, `QUEUE_URL` e `DATABASE_URL`. As credenciais da AWS vêm da Task Role, sem chaves no código.
+Variáveis de ambiente (na Task Definition): `AWS_REGION`, `QUEUE_URL`, `DATABASE_URL`. As credenciais vêm da Task Role.
 
-### Implantação (região us-east-2)
+```bash
+cd backend/ecs-worker
+CONTA=$(aws sts get-caller-identity --query Account --output text)
+REGIAO=us-east-2
+aws ecr get-login-password --region $REGIAO | docker login --username AWS --password-stdin $CONTA.dkr.ecr.$REGIAO.amazonaws.com
+docker build --platform linux/amd64 -t $CONTA.dkr.ecr.$REGIAO.amazonaws.com/tracemark-worker:latest .
+docker push $CONTA.dkr.ecr.$REGIAO.amazonaws.com/tracemark-worker:latest
+```
 
-1. **IAM:** criar a role `tracemark-worker-task-role` (serviço *Elastic Container Service Task*) com permissão para ler e apagar mensagens da fila, ler `originals/` e gravar em `watermarked/` no bucket.
-2. **ECR:** criar o repositório privado `tracemark-worker`.
-3. **Imagem:** no CloudShell, com a pasta `apps/worker`:
-   ```bash
-   CONTA=$(aws sts get-caller-identity --query Account --output text)
-   aws ecr get-login-password --region us-east-2 | docker login --username AWS --password-stdin $CONTA.dkr.ecr.us-east-2.amazonaws.com
-   docker build -t $CONTA.dkr.ecr.us-east-2.amazonaws.com/tracemark-worker:latest .
-   docker push $CONTA.dkr.ecr.us-east-2.amazonaws.com/tracemark-worker:latest
-   ```
-4. **Cluster:** criar `tracemark-cluster` com instâncias EC2 (sem Fargate), `t3.micro`, capacidade 1, em sub-rede pública com IP público.
-5. **Task Definition:** criar o grupo de logs `/ecs/tracemark-worker` no CloudWatch e registrar `task-definition.json` pelo console (opção JSON), preenchendo conta, fila e banco. A senha do banco é informada apenas no console, nunca no repositório.
-6. **Service:** no cluster, criar um serviço do tipo EC2, réplica, com 1 tarefa desejada. O ECS mantém a tarefa em execução continuamente.
-7. **Banco:** liberar a porta 5432 do RDS para o grupo de segurança da instância do cluster.
-
-Os logs ficam em CloudWatch, no grupo `/ecs/tracemark-worker`.
-
-## Observações
-
-Os dados de demonstração e o comportamento efetivamente implementado na interface devem ser considerados dentro do escopo do frontend. Não são descritas aqui funcionalidades futuras.
+Logs no CloudWatch, grupo `/ecs/tracemark-worker`.
